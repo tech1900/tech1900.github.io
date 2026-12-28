@@ -1,0 +1,2197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="local-llm-webgpu" content="1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>Local LLM · WebGPU</title>
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f6f7f9; --border: #e3e5e9; --text: #1a1d21; --muted: #6b7280;
+    --accent: #4f46e5; --accent-fg: #fff; --user: #eef2ff; --code-bg: #0f172a; --code-fg: #e2e8f0;
+    --ok: #16a34a; --warn: #b45309; --err: #dc2626;
+    --radius: 14px; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme=light]) {
+      --bg: #0e1013; --panel: #16191e; --border: #262a31; --text: #e8eaee; --muted: #8b93a0;
+      --accent: #7c83ff; --accent-fg: #0e1013; --user: #1c2033; --code-bg: #0a0c10; --shadow: none;
+    }
+  }
+  :root[data-theme=dark] {
+    --bg: #0e1013; --panel: #16191e; --border: #262a31; --text: #e8eaee; --muted: #8b93a0;
+    --accent: #7c83ff; --accent-fg: #0e1013; --user: #1c2033; --code-bg: #0a0c10; --shadow: none;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+         font: 15px/1.6 ui-sans-serif, -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border);
+           background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  .logo { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #22d3ee); flex: none; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .badge { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+  .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+  .badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+  .badge.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
+  .spacer { flex: 1; }
+  select, .icon-btn, .toggle { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 10px;
+                               padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  .icon-btn:hover, .toggle:hover, select:hover { border-color: var(--accent); }
+  .icon-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .icon-btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  .toggle.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  .toggle small { color: var(--muted); margin-left: 4px; }
+  #modelSelect { max-width: 240px; }
+
+  #loadbar { border-bottom: 1px solid var(--border); background: var(--panel); padding: 8px 16px; font-size: 12px; color: var(--muted);
+             display: none; align-items: center; gap: 12px; }
+  #loadbar.show { display: flex; }
+  #loadbar .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #loadbar .meter { width: 180px; flex: none; }
+  #errbar { border-bottom: 1px solid color-mix(in srgb, var(--err) 45%, var(--border));
+            background: color-mix(in srgb, var(--err) 10%, var(--bg)); color: var(--text);
+            padding: 8px 16px; font-size: 12.5px; display: none; align-items: flex-start; gap: 10px; }
+  #errbar.show { display: flex; }
+  #errbar .etext { flex: 1; min-width: 0; word-break: break-word; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  #errbar .ehint { display: block; color: var(--muted); font-family: ui-sans-serif, system-ui, sans-serif; margin-top: 3px; }
+
+  main { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
+  #log { max-width: 820px; margin: 0 auto; padding: 24px 20px 12px; }
+  .empty { text-align: center; margin-top: 8vh; color: var(--muted); }
+  .empty h2 { color: var(--text); font-size: 26px; letter-spacing: -.02em; margin: 8px 0; }
+  .setup-card { max-width: 600px; margin: 20px auto 0; text-align: left; border: 1px solid var(--border); background: var(--panel);
+                border-radius: 14px; padding: 14px 16px; font-size: 13px; color: var(--text); }
+  .setup-card h4 { margin: 0 0 8px; font-size: 13px; }
+  .setup-card ol { margin: 0; padding-left: 18px; color: var(--muted); }
+  .setup-card code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; background: var(--bg); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--border); color: var(--text); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 20px; }
+  .chip { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 8px 14px; border-radius: 999px;
+          cursor: pointer; font: inherit; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); }
+
+  .row { display: flex; gap: 12px; margin: 18px 0; }
+  .row.user { flex-direction: column; align-items: flex-end; gap: 4px; }
+  .user .bubble { background: var(--user); padding: 10px 16px; border-radius: var(--radius); max-width: 85%; white-space: pre-wrap; }
+  .user .bubble.editing { width: min(640px, 95%); max-width: 95%; }
+  .user-edit textarea { width: 100%; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text);
+                        font: inherit; padding: 8px 10px; resize: vertical; min-height: 64px; outline: none; }
+  .user-edit textarea:focus { border-color: var(--accent); }
+  .user-edit .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .user-edit .acts button { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .user-edit .acts button.save { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+  .user-meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; padding-right: 4px; }
+  .user-meta button { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; padding: 0; opacity: .65; }
+  .row.user:hover .user-meta button, .user-meta button:focus { opacity: 1; color: var(--accent); }
+  .avatar { flex: none; width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), #22d3ee); margin-top: 2px; }
+  .assistant .bubble { flex: 1; min-width: 0; }
+  .md p { margin: 0 0 .8em; } .md p:last-child { margin-bottom: 0; }
+  .md h1, .md h2, .md h3 { margin: 1em 0 .4em; letter-spacing: -.01em; line-height: 1.3; }
+  .md h1 { font-size: 1.35em; } .md h2 { font-size: 1.2em; } .md h3 { font-size: 1.05em; }
+  .md ul, .md ol { margin: 0 0 .8em; padding-left: 1.4em; } .md li { margin: .15em 0; }
+  .md code { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; background: var(--panel); border: 1px solid var(--border);
+             padding: 1px 6px; border-radius: 6px; }
+  .md pre { position: relative; margin: .8em 0; background: var(--code-bg); color: var(--code-fg); border-radius: 12px; overflow: hidden; }
+  .md pre code { display: block; background: none; border: 0; color: inherit; padding: 14px 16px; overflow-x: auto; white-space: pre; }
+  .md pre .bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; font-size: 12px;
+                 color: #94a3b8; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .md pre button { background: none; border: 0; color: #94a3b8; cursor: pointer; font: inherit; }
+  .md pre button:hover { color: #fff; }
+  .md hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
+  .md blockquote { margin: .8em 0; padding: .2em 1em; border-left: 3px solid var(--accent); color: var(--muted); background: var(--panel); border-radius: 0 8px 8px 0; }
+  .md a { color: var(--accent); text-decoration: none; } .md a:hover { text-decoration: underline; }
+  .md li > p { margin: 0; } .md li > ul, .md li > ol { margin: .2em 0 .2em; }
+  .md del { opacity: .7; }
+  .tablewrap { overflow-x: auto; margin: .8em 0; border: 1px solid var(--border); border-radius: 10px; }
+  .md table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .md th, .md td { padding: 7px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+  .md th { background: var(--panel); font-weight: 600; } .md tr:last-child td { border-bottom: 0; }
+
+  details.think { margin: 0 0 .8em; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+  details.think summary { cursor: pointer; padding: 6px 12px; font-size: 13px; color: var(--muted); }
+  details.think summary.live::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--accent); animation: blink 1s steps(2) infinite; }
+  details.think div { padding: 4px 14px 10px; color: var(--muted); font-size: 14px; white-space: pre-wrap; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 6px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .meta button { background: none; border: 0; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
+  .meta button:hover { color: var(--accent); }
+  .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .turn { margin: 0; }
+  .tool { margin: 10px 0 10px 40px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .tool .head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: 13px; }
+  .tool .name { font: 600 13px ui-monospace, "SF Mono", Menlo, monospace; }
+  .tool .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+  .tool .status { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+  .tool .status.run { color: var(--accent); border-color: var(--accent); }
+  .tool .status.ok { color: var(--ok); border-color: var(--ok); }
+  .tool .status.err { color: var(--err); border-color: var(--err); }
+  .tool .actions { display: flex; gap: 8px; padding: 0 12px 10px; flex-wrap: wrap; }
+  .tool .actions button { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .tool .actions .allow { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .tool .actions .deny:hover { border-color: var(--err); color: var(--err); }
+  .tool details { border-top: 1px solid var(--border); }
+  .tool details summary { cursor: pointer; padding: 6px 12px; font-size: 12px; color: var(--muted); }
+  .tool pre.out { margin: 0; padding: 8px 12px 12px; max-height: 280px; overflow: auto; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+  .tool pre.args { margin: 0; padding: 0 12px 8px; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); white-space: pre-wrap; }
+  .tool img.shot { display: block; max-width: 100%; border-top: 1px solid var(--border); }
+
+  footer { padding: 8px 20px 16px; }
+  .stats { max-width: 820px; margin: 0 auto 6px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .meter { flex: 1; height: 5px; border-radius: 4px; background: var(--border); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .meter i.warn { background: #f59e0b; } .meter i.full { background: #ef4444; }
+  .ctx { max-width: 820px; margin: 0 auto 5px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .ctx .mono { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; }
+  .composer { max-width: 820px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; background: var(--panel);
+              border: 1px solid var(--border); border-radius: 18px; padding: 8px 8px 8px 16px; box-shadow: var(--shadow); }
+  .composer:focus-within { border-color: var(--accent); }
+  textarea#q { flex: 1; border: 0; outline: 0; resize: none; background: transparent; color: var(--text); font: inherit; max-height: 200px; padding: 6px 0; }
+  button#send { border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-fg); font: inherit; font-weight: 600; padding: 8px 16px; cursor: pointer; }
+  button#send.stop { background: #ef4444; color: #fff; }
+  .hint { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  aside { position: fixed; top: 0; right: 0; bottom: 0; width: 360px; max-width: 95vw; background: var(--bg); border-left: 1px solid var(--border);
+          padding: 20px; transform: translateX(100%); transition: transform .2s; z-index: 10; overflow-y: auto; }
+  aside.open { transform: none; box-shadow: -8px 0 32px rgba(0,0,0,.18); }
+  aside h3 { margin: 20px 0 10px; font-size: 14px; border-top: 1px solid var(--border); padding-top: 14px; }
+  aside h3:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+  aside label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
+  aside label b { color: var(--text); float: right; font-weight: 600; }
+  aside input[type=range] { width: 100%; accent-color: var(--accent); }
+  aside input[type=number], aside input[type=text], aside textarea, aside select {
+    width: 100%; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: 13px;
+  }
+  .inline-row { display: flex; gap: 6px; margin-top: 6px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+  .trow { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; color: var(--text); }
+  .trow .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trow span.t { margin-left: auto; color: var(--muted); font-size: 11px; }
+  .badge2 { font-size: 10.5px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); flex: none; }
+  .badge2.ask { color: var(--warn); border-color: var(--warn); }
+  .badge2.dbg { color: var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"></div>
+  <h1>WebGPU</h1>
+  <select id="modelSelect" title="Select a WebGPU model"></select>
+  <button class="icon-btn primary" id="loadBtn">Load</button>
+  <span class="badge" id="modelStatus">not loaded</span>
+  <span class="badge" id="extStatus">ext: checking…</span>
+  <button class="icon-btn" id="extRefresh" title="Refresh tabs / reload extension" style="padding:4px 8px">↻</button>
+  <div class="spacer"></div>
+  <select id="think" title="Reasoning effort (scales token budget and enables thinking on supported models)">
+    <option value="off">Reasoning: Off</option>
+    <option value="low">Reasoning: Low</option>
+    <option value="medium">Reasoning: Medium</option>
+    <option value="high">Reasoning: High</option>
+  </select>
+  <button class="toggle" id="tools" title="Expose Chrome extension browser/DevTools tools to the model">Tools: Off</button>
+  <button class="icon-btn" id="new">New chat</button>
+  <button class="icon-btn" id="theme">Theme</button>
+  <button class="icon-btn" id="cfg">Settings</button>
+</header>
+<div id="loadbar">
+  <span class="text" id="loadText">Preparing…</span>
+  <div class="meter"><i id="loadFill"></i></div>
+  <span id="loadPct">0%</span>
+  <button class="icon-btn" id="cancelLoad" type="button" style="padding:2px 8px;font-size:12px">Cancel</button>
+</div>
+<div id="errbar">
+  <div class="etext"><span id="errText"></span><span class="ehint" id="errHint"></span></div>
+  <button class="icon-btn" id="errCopy" type="button" style="padding:3px 8px;font-size:12px">Copy</button>
+  <button class="icon-btn" id="errClose" type="button" style="padding:3px 8px;font-size:12px">Dismiss</button>
+</div>
+<main id="scroller"><div id="log"></div></main>
+<footer>
+  <div class="ctx" id="ctxRow">
+    <span class="mono" id="ctxText">ctx: ~0 tok</span>
+    <div class="meter"><i id="ctxBar"></i></div>
+    <span class="mono" id="ctxDelta"></span>
+    <button class="icon-btn" id="compactBtn" type="button" style="padding:1px 8px;font-size:11.5px" title="Summarize older context with the loaded model to free tokens" disabled>Compact</button>
+  </div>
+  <div class="stats" style="gap:12px;flex-wrap:wrap">
+    <span id="statText">WebGPU: checking…</span>
+    <span id="sysStats" style="margin-left:auto;font:11.5px ui-monospace,'SF Mono',Menlo,monospace;color:var(--muted)" title="System-wide telemetry from macOS (ioreg / vm_stat / ps)"></span>
+  </div>
+  <div class="stats" style="gap:12px;flex-wrap:wrap;margin-top:2px">
+    <span id="memStats" style="font:11.5px ui-monospace,'SF Mono',Menlo,monospace;color:var(--muted)" title="Tab JS heap (Chromium performance.memory), all Chrome processes RSS (macOS ps), and origin disk cache (navigator.storage.estimate). Browsers hide per-tab WebGPU/WASM totals."></span>
+  </div>
+  <form class="composer" id="f">
+    <textarea id="q" rows="1" placeholder="Load a model above, then message it…" autofocus></textarea>
+    <button id="send" type="submit">Send</button>
+  </form>
+  <div class="hint" id="hint">Inference runs locally on your browser GPU · Enter to send, Shift+Enter for a new line</div>
+</footer>
+
+<aside id="panel">
+  <h3>Model &amp; Runtime</h3>
+  <div class="note" id="gpuInfo">Checking WebGPU adapter…</div>
+  <label>Quantization (Transformers.js)</label>
+  <select id="dtype">
+    <option value="q4f16">q4f16 (recommended; auto-falls back to q4)</option>
+    <option value="q4">q4 (wider GPU compatibility)</option>
+    <option value="q8">q8 (higher precision, larger)</option>
+    <option value="fp16">fp16 (highest quality, heavy VRAM)</option>
+  </select>
+  <label>Custom Model ID</label>
+  <input type="text" id="customModel" placeholder="onnx-community/... or ...-MLC">
+  <div class="inline-row">
+    <select id="customEngine" style="width:auto">
+      <option value="auto">Auto</option>
+      <option value="transformers">Transformers.js</option>
+      <option value="webllm">MLC WebLLM</option>
+    </select>
+    <button class="icon-btn primary" type="button" id="loadCustom" style="flex:1">Load Custom</button>
+  </div>
+  <div class="inline-row">
+    <button class="icon-btn" type="button" id="listWebllm" style="flex:1">Load full WebLLM catalog</button>
+    <button class="icon-btn" type="button" id="unloadBtn">Unload</button>
+    <button class="icon-btn" type="button" id="clearCacheBtn" title="Delete cached model weights & WASM files">Clear cache</button>
+  </div>
+  <div class="note" id="modelNote"></div>
+
+  <h3>Generation</h3>
+  <label>Max tokens</label>
+  <input type="number" id="max" min="64" max="8192" step="64" placeholder="auto (scales with reasoning level)">
+  <div class="note" style="margin-top:10px">
+    <label style="display:flex;align-items:center;gap:6px;margin:4px 0;color:var(--text);cursor:pointer"><input type="checkbox" id="autoCompact" checked> Auto-compact (summary + last 2 tool outputs)</label>
+    <div style="display:flex;align-items:center;gap:8px;margin:6px 0 2px 22px;font-size:12px;color:var(--muted)">
+      <span>Trigger at</span>
+      <input type="number" id="compactAt" min="2000" max="14000" step="500" style="width:92px;padding:3px 6px">
+      <span>tokens</span>
+    </div>
+    <div class="note" id="compactNote" style="margin:2px 0 0 22px">Uses the loaded model to summarize older messages &amp; tool outputs, keeping the summary + last 2 tool outputs intact.</div>
+  </div>
+  <label>System prompt</label>
+  <textarea id="sys" rows="3" placeholder="Optional instructions for the model (auto tool prompt used when blank)"></textarea>
+  <div class="inline-row">
+    <button class="icon-btn" type="button" id="loadDefSys" style="flex:1">Load default prompt</button>
+    <button class="icon-btn" type="button" id="resetSys">Auto</button>
+  </div>
+  <details style="margin-top:14px;border:1px solid var(--border);border-radius:10px;padding:6px 10px;background:var(--panel)">
+    <summary style="cursor:pointer;font-size:12.5px;color:var(--muted)">Advanced sampling overrides</summary>
+    <div class="note" style="margin-top:8px"><label style="display:inline;margin:0;color:var(--text)"><input type="checkbox" id="sdef" checked> Use model's recommended sampling</label></div>
+    <div class="note" id="recInfo" style="margin-top:4px"></div>
+    <label>Temperature <b id="tv">model default</b></label>
+    <input type="range" id="temp" min="0" max="1.5" step="0.05" value="1">
+    <label>Top-p <b id="tpv">model default</b></label>
+    <input type="range" id="topp" min="0.1" max="1" step="0.05" value="0.95">
+  </details>
+
+  <h3>Chrome Extension &amp; Allowed Tabs</h3>
+  <div class="note" id="extInfo">Checking extension…</div>
+  <div class="inline-row">
+    <button class="icon-btn" type="button" id="refreshTabs" style="flex:1">Refresh tabs</button>
+    <button class="icon-btn" type="button" id="detachAll">Detach debugger</button>
+  </div>
+  <div id="tablist" style="margin-top:8px"></div>
+
+  <h3>Browser Tools</h3>
+  <div class="note" id="toolnote">Tools are off by default. Enable only the groups you need to keep context small.</div>
+  <div id="toollist"></div>
+  <div class="note" id="trust"></div>
+
+  <div style="margin-top:18px"><button class="icon-btn" type="button" id="close">Close</button></div>
+</aside>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = $('log'), q = $('q'), sendBtn = $('send'), scroller = $('scroller');
+const MAX_STEPS = 12;
+
+// ---------------- Tool Groups & Definitions (matching extension/background.js) ----------------
+// Compact schemas keep prompt context small for browser-side models like Gemma 4 E2B.
+const TOOL_GROUPS = [
+  { id: 'core', label: 'Core', note: 'List tabs, read text, find [ref]s, act/navigate, run JS', tools: ['tab_list', 'page_text', 'dom_snapshot', 'page_action', 'eval_js'] },
+  { id: 'tabs', label: 'More tabs', note: 'Storage/page metadata and open/focus/navigate/close tabs', tools: ['page_info', 'tab_new', 'tab_focus', 'tab_navigate', 'tab_close'] },
+  { id: 'devtools', label: 'DevTools / CDP', note: 'Console, network, screenshot, raw CDP', tools: ['debugger_attach', 'console_read', 'network_read', 'screenshot', 'cdp_raw'] },
+];
+const TOOL_DEFS = [
+  { name: 'tab_list', needs_approval: false,
+    description: 'List allowed tabs.',
+    parameters: { type: 'object', properties: {} } },
+  { name: 'page_text', needs_approval: false,
+    description: 'Read visible text.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, selector: { type: 'string' }, offset: { type: 'integer' } } } },
+  { name: 'dom_snapshot', needs_approval: false,
+    description: 'List clickable [ref] elements (find="text" filters).',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, find: { type: 'string' }, offset: { type: 'integer' } } } },
+  { name: 'page_action', needs_approval: true,
+    description: 'Act on [ref]/selector or navigate (dblclick opens Drive folders/files); returns updated [ref] snapshot.',
+    parameters: { type: 'object', properties: {
+      action: { type: 'string', enum: ['click', 'dblclick', 'fill', 'press', 'scroll', 'goto', 'back', 'forward', 'reload'] },
+      ref: { type: 'integer' }, selector: { type: 'string' }, value: { type: 'string' },
+      key: { type: 'string' }, direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'] },
+      url: { type: 'string' }, tab_id: { type: 'integer' }
+    }, required: ['action'] } },
+  { name: 'eval_js', needs_approval: true,
+    description: 'Run JS in tab (await, $(), $$(), $x()).',
+    parameters: { type: 'object', properties: { code: { type: 'string' }, tab_id: { type: 'integer' } }, required: ['code'] } },
+  { name: 'page_info', needs_approval: false,
+    description: 'Page metadata & storage keys.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' } } } },
+  { name: 'tab_new', needs_approval: true,
+    description: 'Open an http(s) tab.',
+    parameters: { type: 'object', properties: { url: { type: 'string' }, active: { type: 'boolean' } }, required: ['url'] } },
+  { name: 'tab_focus', needs_approval: true,
+    description: 'Focus an allowed tab.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' } }, required: ['tab_id'] } },
+  { name: 'tab_navigate', needs_approval: true,
+    description: 'Load URL in tab (same as page_action goto).',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, url: { type: 'string' } }, required: ['url'] } },
+  { name: 'tab_close', needs_approval: true,
+    description: 'Close an allowed tab.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' } }, required: ['tab_id'] } },
+  { name: 'debugger_attach', needs_approval: true,
+    description: 'Attach/detach DevTools debugger.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, attach: { type: 'boolean' } } } },
+  { name: 'console_read', needs_approval: false,
+    description: 'Read console logs (needs debugger).',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, clear: { type: 'boolean' }, limit: { type: 'integer' } } } },
+  { name: 'network_read', needs_approval: false,
+    description: 'Read network requests (needs debugger).',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, clear: { type: 'boolean' }, limit: { type: 'integer' } } } },
+  { name: 'screenshot', needs_approval: false,
+    description: 'Capture tab PNG screenshot.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' } } } },
+  { name: 'cdp_raw', needs_approval: true,
+    description: 'Send raw CDP command.',
+    parameters: { type: 'object', properties: { tab_id: { type: 'integer' }, method: { type: 'string' }, params: { type: 'object' } }, required: ['method'] } },
+];
+const DEFAULT_TOOLS = ['tab_list', 'page_text', 'dom_snapshot', 'page_action', 'eval_js'];
+const estTokens = (names) => names.length ? Math.ceil(JSON.stringify(openaiTools(names)).length / 4) : 0;
+const openaiTools = (names) => TOOL_DEFS.filter(d => names.includes(d.name)).map(d => ({
+  type: 'function',
+  function: { name: d.name, description: d.description, parameters: d.parameters },
+}));
+const toolMeta = name => TOOL_DEFS.find(d => d.name === name);
+const toolNeedsApproval = name => { const d = toolMeta(name); return !d || d.needs_approval; };
+const summarizeTool = (name, args = {}) => {
+  if (name === 'eval_js') return String(args.code || '').slice(0, 80);
+  if (name === 'page_action') return [args.action, args.ref !== undefined ? `[${args.ref}]` : '', args.url || args.value || args.key || args.direction || ''].filter(Boolean).join(' ');
+  if (name === 'tab_new' || name === 'tab_navigate') return String(args.url || '');
+  if (name === 'cdp_raw') return String(args.method || '');
+  if (args.tab_id !== undefined) return `tab ${args.tab_id}`;
+  return '';
+};
+
+// ---------------- State & Settings ----------------
+const store = JSON.parse(localStorage.getItem('llm-webgpu-ui') || '{}');
+const cfg = Object.assign({
+  theme: '', model: '', engine: '', dtype: 'q4f16', temp: null, topP: null, max: null,
+  sys: '', think: 'off', toolsOn: false, tools: DEFAULT_TOOLS, auto: [], toolMig: 0,
+  autoCompact: true, compactAt: 8500,
+}, store);
+delete cfg.compactAfterThink;
+if (!Number.isFinite(cfg.compactAt) || cfg.compactAt < 2000) cfg.compactAt = 8500;
+if (cfg.compactAt > 14000) cfg.compactAt = 14000;
+if (cfg.think === 'on') cfg.think = 'medium';
+if ((cfg.toolMig || 0) < 8) {
+  cfg.tools = [...DEFAULT_TOOLS];
+  cfg.toolMig = 8;
+  localStorage.setItem('llm-webgpu-ui', JSON.stringify(cfg));
+}
+const save = () => localStorage.setItem('llm-webgpu-ui', JSON.stringify(cfg));
+
+let serverCfg = { default_model: 'onnx-community/gemma-4-E2B-it-ONNX', default_engine: 'transformers', default_dtype: 'q4f16', extension_dir: 'extension', presets: [] };
+let extraWebllmModels = [];
+let loaded = null; // { engine, model, arch, dtype }
+let gpuInfo = null;
+let history = [];
+let busy = false;
+let loadingModel = false;
+let abortFlag = false;
+let reqCounter = 0;
+
+// Extension bridge state
+let extReady = false;
+let extVersion = '';
+let extTabs = [];
+let extAllowed = new Set();
+const extPending = new Map();
+let extRpcSeq = 1;
+const approvalPending = new Map();
+
+// ---------------- Safe Markdown Renderer (mirrors src/ui.html) ----------------
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function inline(s) {
+  const codes = [];
+  s = esc(s).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"]+|mailto:[^\s)"]+)\)/g,
+        (_, t, u) => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + t + '</a>')
+       .replace(/(?<![="'>\w])(https?:\/\/[^\s<)"]+[^\s<).,;:"!?])/g,
+        '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
+       .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<b>$1</b>')
+       .replace(/(^|[^\w])__(?=\S)(.+?)(?<=\S)__(?!\w)/g, '$1<b>$2</b>')
+       .replace(/(^|[^*\w])\*(?![\s*])([^*\n]+?)(?<![\s*])\*(?![*\w])/g, '$1<i>$2</i>')
+       .replace(/(^|[^_\w])_(?![\s_])([^_\n]+?)(?<![\s_])_(?![_\w])/g, '$1<i>$2</i>')
+       .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, '<del>$1</del>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + codes[+i] + '</code>');
+}
+const codeBlock = (lang, code) => '<pre><div class="bar"><span>' + esc(lang || 'code') +
+  '</span><button type="button" data-copy>Copy</button></div><code>' + esc(code) + '</code></pre>';
+const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+const HR = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const TSEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const cells = row => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+const indentOf = l => l.match(/^ */)[0].length;
+function md(src) { return blocks(String(src || '').replace(/\r\n?/g, '\n').split('\n')); }
+function blocks(lines) {
+  const out = []; let i = 0;
+  const interrupts = l => /^\s{0,3}(#{1,6}\s|```|~~~|>)/.test(l) || HR.test(l) || /^\s*([-*+]|1[.)])\s+/.test(l);
+  while (i < lines.length) {
+    const l = lines[i]; let m;
+    if (!l.trim()) { i++; continue; }
+    if ((m = l.match(/^\s{0,3}(```|~~~)\s*([\w+#.-]*)/))) {
+      const code = []; i++;
+      while (i < lines.length && !lines[i].trim().startsWith(m[1])) code.push(lines[i++]);
+      i++; out.push(codeBlock(m[2], code.join('\n'))); continue;
+    }
+    if ((m = l.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/))) { out.push('<h' + m[1].length + '>' + inline(m[2]) + '</h' + m[1].length + '>'); i++; continue; }
+    if (HR.test(l)) { out.push('<hr>'); i++; continue; }
+    if (/^\s{0,3}>/.test(l)) {
+      const q = []; while (i < lines.length && /^\s{0,3}>/.test(lines[i])) q.push(lines[i++].replace(/^\s{0,3}>\s?/, ''));
+      out.push('<blockquote>' + blocks(q) + '</blockquote>'); continue;
+    }
+    if (l.includes('|') && i + 1 < lines.length && TSEP.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+      const head = cells(l), al = cells(lines[i + 1]).map(c => c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : '');
+      const cell = (t, k, tag) => '<' + tag + (al[k] ? ' style="text-align:' + al[k] + '"' : '') + '>' + inline(t) + '</' + tag + '>';
+      let t = '<div class="tablewrap"><table><thead><tr>' + head.map((c, k) => cell(c, k, 'th')).join('') + '</tr></thead><tbody>';
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) { t += '<tr>' + cells(lines[i]).map((c, k) => cell(c, k, 'td')).join('') + '</tr>'; i++; }
+      out.push(t + '</tbody></table></div>'); continue;
+    }
+    if ((m = l.match(LIST))) {
+      const base = m[1].length, ordered = /\d/.test(m[2]), tag = ordered ? 'ol' : 'ul';
+      const start = ordered && parseInt(m[2]) !== 1 ? ' start="' + parseInt(m[2]) + '"' : '';
+      let html = '<' + tag + start + '>';
+      while (i < lines.length) {
+        const it = lines[i].match(LIST);
+        if (!it || it[1].length < base || /\d/.test(it[2]) !== ordered) break;
+        if (it[1].length >= base + 2) break;
+        const content = it[1].length + it[2].length + 1, sub = []; i++;
+        while (i < lines.length) {
+          const x = lines[i];
+          if (!x.trim()) {
+            let k = i; while (k < lines.length && !lines[k].trim()) k++;
+            if (k < lines.length && indentOf(lines[k]) >= content) { sub.push(''); i++; continue; }
+            break;
+          }
+          if (indentOf(x) >= Math.min(content, base + 2) && indentOf(x) > base) { sub.push(x.slice(Math.min(indentOf(x), content))); i++; continue; }
+          if (LIST.test(x) || interrupts(x)) break;
+          sub.push(x); i++;
+        }
+        html += '<li>' + inline(it[3]) + (sub.some(s => s.trim()) ? blocks(sub) : '') + '</li>';
+      }
+      out.push(html + '</' + tag + '>'); continue;
+    }
+    const para = [l]; i++;
+    while (i < lines.length && lines[i].trim() && !interrupts(lines[i]) &&
+           !(lines[i].includes('|') && i + 1 < lines.length && TSEP.test(lines[i + 1]))) para.push(lines[i++]);
+    out.push('<p>' + para.map(inline).join('<br>') + '</p>');
+  }
+  return out.join('');
+}
+
+// ---------------- StreamParser (ported from src/stream.rs) ----------------
+const REGIONS = [
+  { open: '<|channel>thought', close: '<channel|>', kind: 'think' },
+  { open: '<think>', close: '</think>', kind: 'think' },
+  { open: '<|tool_call>', close: '<tool_call|>', kind: 'tool_gemma' },
+  { open: '<tool_call>', close: '</tool_call>', kind: 'tool_xml' },
+];
+const STRIP_TOKENS = ['<turn|>', '<eos>', '<|im_end|>', '<|eot_id|>', '<|endoftext|>', '<|end|>', '<|tool_response>', '</s>'];
+function holdback(buf, markers) {
+  const max = Math.max(0, ...markers.map(m => m.length));
+  for (let n = Math.min(max, buf.length); n >= 1; n--) {
+    const suf = buf.slice(buf.length - n);
+    if (markers.some(m => m.length > n && m.startsWith(suf))) return n;
+  }
+  return 0;
+}
+function stripSpecial(s) {
+  let out = s;
+  for (const tok of STRIP_TOKENS) out = out.split(tok).join('');
+  return out;
+}
+function parseGemmaCall(body) {
+  const trimmed = body.trim();
+  if (!trimmed.startsWith('call:')) return null;
+  const rest = trimmed.slice(5);
+  const brace = rest.indexOf('{');
+  if (brace < 0) return null;
+  const name = rest.slice(0, brace).trim();
+  if (!name) return null;
+  const s = rest.slice(brace);
+  let i = 0;
+  const Q = '<|"|>';
+  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const val = () => {
+    ws();
+    if (s.startsWith(Q, i)) {
+      i += Q.length;
+      const end = s.indexOf(Q, i);
+      if (end < 0) { const v = s.slice(i); i = s.length; return v; }
+      const v = s.slice(i, end); i = end + Q.length; return v;
+    }
+    if (s[i] === '{') {
+      i++;
+      const obj = {};
+      while (i < s.length) {
+        ws();
+        if (s[i] === '}') { i++; break; }
+        let key;
+        if (s.startsWith(Q, i)) { key = String(val()); }
+        else {
+          const end = s.indexOf(':', i);
+          if (end < 0) break;
+          key = s.slice(i, end).trim(); i = end;
+        }
+        ws();
+        if (s[i] !== ':') break;
+        i++;
+        obj[key] = val();
+        ws();
+        if (s[i] === ',') i++;
+      }
+      return obj;
+    }
+    if (s[i] === '[') {
+      i++;
+      const arr = [];
+      while (i < s.length) {
+        ws();
+        if (s[i] === ']') { i++; break; }
+        arr.push(val());
+        ws();
+        if (s[i] === ',') i++;
+      }
+      return arr;
+    }
+    let end = s.length;
+    for (const ch of [',', '}', ']']) { const idx = s.indexOf(ch, i); if (idx >= 0 && idx < end) end = idx; }
+    const tok = s.slice(i, end).trim(); i = end;
+    if (tok === 'true') return true;
+    if (tok === 'false') return false;
+    if (tok === 'null' || tok === '') return null;
+    if (/^-?\d+(\.\d+)?$/.test(tok)) return Number(tok);
+    return tok;
+  };
+  const args = val();
+  return { name, arguments: args && typeof args === 'object' && !Array.isArray(args) ? args : {} };
+}
+function parseXmlOrJsonCall(body) {
+  const b = body.trim();
+  if (b.startsWith('{')) {
+    try {
+      const v = JSON.parse(b);
+      if (!v || !v.name) return null;
+      let args = v.arguments ?? v.parameters ?? {};
+      if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+      return { name: String(v.name), arguments: args && typeof args === 'object' ? args : {} };
+    } catch { return null; }
+  }
+  const fStart = b.indexOf('<function=');
+  if (fStart < 0) return null;
+  const after = b.slice(fStart + 10);
+  const nameEnd = after.indexOf('>');
+  if (nameEnd < 0) return null;
+  const name = after.slice(0, nameEnd).trim();
+  let rest = after.slice(nameEnd + 1).split('</function>')[0];
+  const args = {};
+  for (;;) {
+    const p = rest.indexOf('<parameter=');
+    if (p < 0) break;
+    const r = rest.slice(p + 11);
+    const ke = r.indexOf('>');
+    if (ke < 0) break;
+    const key = r.slice(0, ke).trim();
+    const afterKey = r.slice(ke + 1);
+    const end = afterKey.indexOf('</parameter>');
+    let raw = end >= 0 ? afterKey.slice(0, end) : afterKey;
+    rest = end >= 0 ? afterKey.slice(end + 12) : '';
+    if (raw.startsWith('\n')) raw = raw.slice(1);
+    if (raw.endsWith('\n')) raw = raw.slice(0, -1);
+    let parsed = raw;
+    if (/^(true|false|null|-?\d+(\.\d+)?|\{.*\}|\[.*\])$/s.test(raw.trim())) {
+      try { parsed = JSON.parse(raw.trim()); } catch {}
+    }
+    args[key] = parsed;
+  }
+  return { name, arguments: args };
+}
+let callIdSeq = 1;
+class StreamParser {
+  constructor(promptTail = '') {
+    this.buf = '';
+    const t = promptTail.trimEnd();
+    this.cur = (t.endsWith('<think>')) ? 1 : (t.endsWith('<|channel>thought')) ? 0 : null;
+    this.toolBuf = '';
+    this.trimLead = false;
+  }
+  push(piece, onEv) {
+    this.buf += piece;
+    while (true) {
+      if (this.cur === null) {
+        let best = null;
+        for (let r = 0; r < REGIONS.length; r++) {
+          const i = this.buf.indexOf(REGIONS[r].open);
+          if (i >= 0 && (!best || i < best.i)) best = { i, r };
+        }
+        if (best) {
+          this.emitText(this.buf.slice(0, best.i), onEv);
+          this.buf = this.buf.slice(best.i + REGIONS[best.r].open.length);
+          this.cur = best.r;
+          if (REGIONS[best.r].kind !== 'think') this.toolBuf = '';
+          continue;
+        }
+        const hold = holdback(this.buf, REGIONS.map(r => r.open).concat(STRIP_TOKENS));
+        const n = this.buf.length - hold;
+        this.emitText(this.buf.slice(0, n), onEv);
+        this.buf = this.buf.slice(n);
+        break;
+      } else {
+        const reg = REGIONS[this.cur];
+        const i = this.buf.indexOf(reg.close);
+        if (i >= 0) {
+          this.regionBody(reg, this.buf.slice(0, i), onEv);
+          this.buf = this.buf.slice(i + reg.close.length);
+          this.closeRegion(reg, onEv);
+          continue;
+        }
+        const hold = holdback(this.buf, [reg.close]);
+        const n = this.buf.length - hold;
+        this.regionBody(reg, this.buf.slice(0, n), onEv);
+        this.buf = this.buf.slice(n);
+        break;
+      }
+    }
+  }
+  finish(onEv) {
+    const rest = this.buf; this.buf = '';
+    if (this.cur === null) {
+      this.emitText(rest, onEv);
+    } else {
+      const reg = REGIONS[this.cur];
+      this.regionBody(reg, rest, onEv);
+      this.closeRegion(reg, onEv);
+    }
+  }
+  regionBody(reg, s, onEv) {
+    if (!s) return;
+    if (reg.kind === 'think') onEv({ type: 'thinking', text: s });
+    else this.toolBuf += s;
+  }
+  closeRegion(reg, onEv) {
+    this.cur = null;
+    if (reg.kind === 'think') { this.trimLead = true; return; }
+    const body = this.toolBuf; this.toolBuf = '';
+    const parsed = reg.kind === 'tool_gemma' ? parseGemmaCall(body) : parseXmlOrJsonCall(body);
+    if (parsed) onEv({ type: 'tool', id: `call_${Date.now().toString(16)}_${callIdSeq++}`, name: parsed.name, arguments: parsed.arguments });
+    else if (body.trim()) this.emitText(reg.open + body, onEv);
+  }
+  emitText(s, onEv) {
+    let t = stripSpecial(s);
+    if (this.trimLead) { t = t.replace(/^\n+/, ''); if (!t) return; this.trimLead = false; }
+    if (t) onEv({ type: 'text', text: t });
+  }
+}
+
+// ---------------- Extension Bridge Client ----------------
+function extCall(action, args = {}, timeoutMs = 15000) {
+  if (!extReady) return Promise.reject(new Error('Chrome extension is not connected. Load unpacked extension from extension/ and refresh.'));
+  const id = extRpcSeq++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      extPending.delete(id);
+      reject(new Error(`Extension call ${action} timed out`));
+    }, timeoutMs);
+    extPending.set(id, { resolve, reject, timer });
+    window.postMessage({ channel: 'local-llm-ext-req', id, action, args }, '*');
+  });
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== window || !e.data) return;
+  if (e.data.channel === 'local-llm-ext-ready') {
+    extReady = true;
+    extVersion = e.data.version || '0.1';
+    renderExtStatus();
+    refreshTabs();
+    return;
+  }
+  if (e.data.channel === 'local-llm-ext-res') {
+    const p = extPending.get(e.data.id);
+    if (!p) return;
+    extPending.delete(e.data.id);
+    clearTimeout(p.timer);
+    if (e.data.ok) p.resolve(e.data.result);
+    else p.reject(new Error(e.data.error || 'Extension error'));
+  }
+});
+// Ping in case bridge.js initialized before our listener attached
+setTimeout(() => window.postMessage({ channel: 'local-llm-ext-ping' }, '*'), 150);
+
+async function refreshTabs() {
+  if (!extReady) return;
+  try {
+    const res = await extCall('tab_list_raw');
+    extTabs = res.tabs || [];
+    extAllowed = new Set(res.allowed || []);
+    renderTabs();
+  } catch (err) {
+    $('extInfo').textContent = 'Extension error: ' + err.message;
+  }
+}
+
+function renderExtStatus() {
+  const b = $('extStatus');
+  const expected = serverCfg.extension_version || '';
+  if (extReady) {
+    if (expected && extVersion && extVersion !== expected) {
+      b.className = 'badge warn';
+      b.textContent = `ext: v${extVersion} (need v${expected})`;
+      $('extInfo').innerHTML = `Extension is outdated (<b>v${esc(extVersion)}</b> loaded, server expects <b>v${esc(expected)}</b>). Click <b>↻</b> to reload (if on v0.1.0, click Reload once in <code>chrome://extensions</code> and refresh this tab).`;
+    } else {
+      b.className = 'badge ok';
+      b.textContent = `ext: connected v${extVersion}`;
+      $('extInfo').innerHTML = `Extension connected (v${esc(extVersion)}). Check the tabs the model is allowed to inspect or manage:`;
+    }
+  } else {
+    b.className = 'badge warn';
+    b.textContent = 'ext: not detected';
+    $('extInfo').innerHTML = `To use existing logged-in browser tabs, load unpacked extension from <a href="./extension.zip" download>extension.zip</a> (<a href="https://github.com/tech1900/tech1900.github.io/tree/main/webgpu/extension" target="_blank" rel="noopener">source</a>) via <code>chrome://extensions</code> (Developer mode), then reload this tab.`;
+  }
+}
+
+$('extRefresh').onclick = async () => {
+  const btn = $('extRefresh');
+  btn.disabled = true;
+  try {
+    if (!extReady) {
+      window.postMessage({ channel: 'local-llm-ext-ping' }, '*');
+      await new Promise(r => setTimeout(r, 300));
+      renderExtStatus();
+      if (extReady) await refreshTabs();
+      return;
+    }
+    const expected = serverCfg.extension_version || '';
+    if (expected && extVersion !== expected) {
+      try {
+        await extCall('reload_extension', {}, 2500);
+        $('extStatus').textContent = 'ext: reloading…';
+        await new Promise(r => setTimeout(r, 450));
+        location.reload();
+        return;
+      } catch {
+        $('panel').classList.add('open');
+        $('extInfo').innerHTML = `Your loaded extension (<b>v${esc(extVersion)}</b>) predates in-app reload. Click <b>↻ Reload</b> once in <code>chrome://extensions</code>, then refresh this tab — future versions can reload directly from <b>↻</b>.`;
+        return;
+      }
+    }
+    await refreshTabs();
+    renderExtStatus();
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+function renderTabs() {
+  const box = $('tablist');
+  if (!extReady) { box.innerHTML = ''; return; }
+  if (!extTabs.length) { box.innerHTML = '<div class="note">No debuggable http(s) tabs found.</div>'; return; }
+  box.innerHTML = extTabs.map(t => {
+    const host = (() => { try { return new URL(t.url).host; } catch { return t.url; } })();
+    const dis = t.restricted ? ' disabled' : '';
+    return `<div class="trow"><input type="checkbox" data-tab="${t.id}"${extAllowed.has(t.id) ? ' checked' : ''}${dis}>` +
+      `<span class="title" title="${esc(t.url)}">${esc(t.title || host)}</span>` +
+      (t.debuggerAttached ? '<span class="badge2 dbg">CDP</span>' : '') +
+      (t.restricted ? '<span class="badge2">blocked</span>' : `<span class="t">${t.id}</span>`) +
+      `</div>`;
+  }).join('');
+}
+
+$('tablist').addEventListener('change', async (e) => {
+  const id = Number(e.target.dataset.tab);
+  if (!id) return;
+  if (e.target.checked) extAllowed.add(id); else extAllowed.delete(id);
+  try {
+    await extCall('set_allowed_tabs', { tab_ids: [...extAllowed] });
+  } catch (err) {
+    $('extInfo').textContent = 'Failed updating allowlist: ' + err.message;
+  }
+});
+$('refreshTabs').onclick = () => refreshTabs();
+$('detachAll').onclick = async () => {
+  if (!extReady) return;
+  try { await extCall('debugger_detach_all'); await refreshTabs(); } catch {}
+};
+
+// ---------------- WebGPU Worker Client ----------------
+let worker = null;
+let workerGenWaiter = null;
+let workerNeedsReset = false;
+const fileProgress = new Map();
+
+let loadStartedAt = 0;
+let loadTimer = null;
+let lastLoadBaseText = '';
+function stopLoadTimer() {
+  if (loadTimer) { clearInterval(loadTimer); loadTimer = null; }
+  loadStartedAt = 0;
+}
+function startLoadTimer() {
+  stopLoadTimer();
+  loadStartedAt = performance.now();
+  loadTimer = setInterval(() => {
+    if (!loadingModel) { stopLoadTimer(); return; }
+    const secs = Math.round((performance.now() - loadStartedAt) / 1000);
+    if (lastLoadBaseText) $('loadText').textContent = `${lastLoadBaseText} (${secs}s)`;
+  }, 1000);
+}
+function showLoadbar(show, text = '', pct = null) {
+  $('loadbar').classList.toggle('show', show);
+  if (!show) stopLoadTimer();
+  if (text) {
+    lastLoadBaseText = text;
+    const secs = loadStartedAt ? Math.round((performance.now() - loadStartedAt) / 1000) : 0;
+    $('loadText').textContent = secs >= 3 ? `${text} (${secs}s)` : text;
+  }
+  if (pct !== null && Number.isFinite(pct)) {
+    const p = Math.max(0, Math.min(100, pct));
+    $('loadFill').style.width = p + '%';
+    $('loadPct').textContent = Math.round(p) + '%';
+  }
+}
+
+function showError(msg) {
+  const s = String(msg || 'Unknown error');
+  let hint = '';
+  if (/safeint|integer overflow/i.test(s)) hint = 'Tip: ONNX Runtime Web hit a 32-bit tensor-size overflow during prefill — usually because the prompt grew past ~12K–16K tokens (attention buffers overflow 2^31 bytes in wasm32). Start a New chat or Edit an earlier prompt to shrink context.';
+  else if (/exceeds the supported range|arraybuffer/i.test(s)) hint = 'Tip: Hit Chrome\'s ~2 GiB single-file Response/Cache limit. Use a web-sharded repo (e.g. -web-q4f16), smaller model, or MLC WebLLM variant.';
+  else if (/tokenizer_class/i.test(s)) hint = 'Tip: Missing/unreadable tokenizer_config.json (often stale cache, gated repo, or non-ONNX model). Try Clear cache in Settings or pick an onnx-community/* or MLC model.';
+  else if (/404|could not locate|not found/i.test(s)) hint = 'Tip: This file/quantization may be missing from the Hugging Face repo. Check the repo files or try another dtype/model.';
+  else if (/oom|out of memory|allocation failed|device.*lost|maxbuffersize/i.test(s)) hint = 'Tip: WebGPU ran out of memory. Try a smaller model (e.g. Qwen 3 0.6B/1.7B) or reload the tab to reclaim GPU VRAM.';
+  else if (/webllm|wasm|mlc/i.test(s)) hint = 'Tip: For WebLLM errors, check DevTools console; if stale WASM cache, clear "webllm/wasm" in Application -> Cache Storage.';
+  else if (/failed to fetch|network|cors/i.test(s)) hint = 'Tip: Network or CDN fetch failed. Check DevTools Network tab for the failing URL.';
+  $('errText').textContent = s;
+  $('errHint').textContent = hint;
+  $('errbar').classList.add('show');
+}
+function hideError() { $('errbar').classList.remove('show'); }
+$('errClose').onclick = hideError;
+$('errCopy').onclick = () => {
+  navigator.clipboard.writeText($('errText').textContent);
+  $('errCopy').textContent = 'Copied';
+  setTimeout(() => $('errCopy').textContent = 'Copy', 1200);
+};
+function onWorkerError(e) {
+  loadingModel = false;
+  workerNeedsReset = true;
+  showLoadbar(false);
+  setModelStatus('err', 'worker error', e.message || 'failed to execute webgpu_worker.js');
+  $('loadBtn').disabled = false;
+  showError(`Worker error: ${e.message || 'failed to execute webgpu_worker.js'}`);
+}
+
+function setModelStatus(cls, text, tooltip = '') {
+  const b = $('modelStatus');
+  b.className = 'badge' + (cls ? ' ' + cls : '');
+  b.textContent = text;
+  if (tooltip) b.title = tooltip;
+  else b.removeAttribute('title');
+}
+
+function onWorkerMessage(e) {
+  const m = e.data || {};
+  if (m.type === 'gpu_info') {
+    gpuInfo = m;
+    if (m.supported) {
+      const desc = [m.vendor, m.architecture, m.description].filter(Boolean).join(' · ') || 'WebGPU adapter ready';
+      const maxMB = m.maxBufferSize ? Math.round(m.maxBufferSize / 1024 / 1024) : 0;
+      $('gpuInfo').textContent = `${desc} · f16: ${m.hasF16 ? 'yes' : 'no (auto q4)'}${maxMB ? ' · maxBuf: ' + maxMB + ' MB' : ''}`;
+      if (!loaded) $('statText').textContent = `WebGPU ready (${m.hasF16 ? 'shader-f16' : 'no f16 -> q4'})`;
+    } else {
+      $('gpuInfo').textContent = m.error || 'WebGPU unavailable';
+      $('statText').textContent = 'WebGPU unavailable';
+      setModelStatus('err', 'no WebGPU');
+    }
+    return;
+  }
+  if (m.type === 'status') {
+    showLoadbar(true, m.text);
+    return;
+  }
+  if (m.type === 'progress') {
+    if (m.progress !== null && m.file) {
+      fileProgress.set(m.file, m.progress);
+      const vals = [...fileProgress.values()];
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const allDone = vals.length > 0 && vals.every(v => v >= 100);
+      if (allDone || avg >= 99.5) {
+        showLoadbar(true, 'Downloads complete — initializing WebGPU session & compiling shaders (can take 30–120s on large models)…', 100);
+      } else {
+        const label = m.text || `${m.status}: ${m.file.split('/').pop()}`;
+        showLoadbar(true, label, avg);
+      }
+    } else {
+      showLoadbar(true, m.text || `${m.status} ${m.file}`);
+    }
+    return;
+  }
+  if (m.type === 'loaded') {
+    hideError();
+    loadingModel = false;
+    workerNeedsReset = false;
+    loaded = { engine: m.engine, model: m.model, arch: m.arch, dtype: m.dtype, samplingDefaults: m.samplingDefaults || null };
+    fileProgress.clear();
+    showLoadbar(false);
+    setModelStatus('ok', `${m.model.split('/').pop()} (${m.dtype})`);
+    $('statText').removeAttribute('title');
+    $('loadBtn').disabled = false;
+    $('loadBtn').textContent = 'Reload';
+    $('q').placeholder = 'Message the model…';
+    $('statText').textContent = `Loaded ${m.model} via ${m.engine}${m.note ? ' · ' + m.note : ''}`;
+    $('modelNote').textContent = m.note || '';
+    document.title = `${m.model.split('/').pop()} · WebGPU`;
+    showSampling();
+    updateCtxMeter();
+    return;
+  }
+  if (m.type === 'unloaded') {
+    loaded = null;
+    loadingModel = false;
+    showLoadbar(false);
+    setModelStatus('', 'not loaded');
+    $('loadBtn').disabled = false;
+    $('loadBtn').textContent = 'Load';
+    showSampling();
+    updateCtxMeter();
+    return;
+  }
+  if (m.type === 'webllm_models') {
+    extraWebllmModels = m.models || [];
+    renderModelSelect();
+    $('modelNote').textContent = `Loaded ${extraWebllmModels.length} MLC WebLLM models into the dropdown.`;
+    $('listWebllm').disabled = false;
+    $('listWebllm').textContent = 'Refresh WebLLM catalog';
+    return;
+  }
+  if (m.type === 'prompt_info' && workerGenWaiter && m.reqId === workerGenWaiter.reqId) {
+    workerGenWaiter.onPromptInfo(m);
+    return;
+  }
+  if (m.type === 'token' && workerGenWaiter && m.reqId === workerGenWaiter.reqId) {
+    workerGenWaiter.onToken(m.text);
+    return;
+  }
+  if (m.type === 'done' && workerGenWaiter && m.reqId === workerGenWaiter.reqId) {
+    const w = workerGenWaiter; workerGenWaiter = null; w.resolve(m);
+    return;
+  }
+  if (m.type === 'error') {
+    if (workerGenWaiter && (!m.reqId || m.reqId === workerGenWaiter.reqId)) {
+      const w = workerGenWaiter; workerGenWaiter = null; w.reject(new Error(m.message));
+      return;
+    }
+    loadingModel = false;
+    workerNeedsReset = true;
+    showLoadbar(false);
+    setModelStatus('err', 'load failed', m.message);
+    $('loadBtn').disabled = false;
+    $('listWebllm').disabled = false;
+    $('statText').textContent = 'Error: ' + m.message;
+    $('statText').title = m.message;
+    $('modelNote').textContent = 'Error: ' + m.message;
+    showError(m.message);
+  }
+}
+
+const STANDALONE_CFG = {"default_model": "onnx-community/gemma-4-E2B-it-ONNX", "default_engine": "transformers", "default_dtype": "q4f16", "extension_dir": "extension.zip", "extension_version": "0.3.4", "transformers_cdn": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@4", "webllm_cdn": "https://esm.run/@mlc-ai/web-llm", "presets": [{"id": "onnx-community/gemma-4-E2B-it-ONNX", "label": "Gemma 4 E2B (IT)", "engine": "transformers", "arch": "gemma4", "vendor": "Google", "size_hint": "~3.7 GB", "default_dtype": "q4f16", "note": "Default; fast Gemma 4 multimodal-capable model", "supports_thinking": true, "supports_tools": true}, {"id": "onnx-community/gemma-4-E4B-it-ONNX", "label": "Gemma 4 E4B (IT)", "engine": "transformers", "arch": "gemma4", "vendor": "Google", "size_hint": "~5.5 GB", "default_dtype": "q4f16", "note": "Higher quality Gemma 4; needs ample GPU VRAM", "supports_thinking": true, "supports_tools": true}, {"id": "onnx-community/Qwen3-0.6B-ONNX", "label": "Qwen 3 0.6B", "engine": "transformers", "arch": "causal", "vendor": "Alibaba", "size_hint": "~0.5 GB", "default_dtype": "q4f16", "note": "Ultra-fast download and inference", "supports_thinking": true, "supports_tools": true}, {"id": "onnx-community/Qwen3-1.7B-ONNX", "label": "Qwen 3 1.7B", "engine": "transformers", "arch": "causal", "vendor": "Alibaba", "size_hint": "~1.2 GB", "default_dtype": "q4f16", "note": "Compact, strong thinking and tool calling", "supports_thinking": true, "supports_tools": true}, {"id": "onnx-community/Qwen3-4B-ONNX", "label": "Qwen 3 4B", "engine": "transformers", "arch": "causal", "vendor": "Alibaba", "size_hint": "~2.6 GB", "default_dtype": "q4f16", "note": "Strong reasoning and tool use in browser", "supports_thinking": true, "supports_tools": true}, {"id": "onnx-community/Llama-3.2-1B-Instruct-ONNX", "label": "Llama 3.2 1B Instruct", "engine": "transformers", "arch": "causal", "vendor": "Meta", "size_hint": "~0.9 GB", "default_dtype": "q4f16", "note": "Lightweight general chat", "supports_thinking": false, "supports_tools": true}, {"id": "onnx-community/Llama-3.2-3B-Instruct-ONNX", "label": "Llama 3.2 3B Instruct", "engine": "transformers", "arch": "causal", "vendor": "Meta", "size_hint": "~2.2 GB", "default_dtype": "q4f16", "note": "Balanced Llama 3.2 chat", "supports_thinking": false, "supports_tools": true}, {"id": "onnx-community/Phi-4-mini-instruct-web-q4f16", "label": "Phi-4 Mini Instruct (web)", "engine": "transformers", "arch": "causal", "vendor": "Microsoft", "size_hint": "~2.2 GB", "default_dtype": "q4f16", "note": "Web-sharded 3.8B logic/code model (avoids 2 GB Response limit)", "supports_thinking": false, "supports_tools": true}, {"id": "onnx-community/granite-4.0-micro-ONNX-web", "label": "Granite 4.0 Micro (web)", "engine": "transformers", "arch": "causal", "vendor": "IBM", "size_hint": "~2.0 GB", "default_dtype": "q4f16", "note": "Web-sharded Apache 2.0 instruction-following model", "supports_thinking": false, "supports_tools": true}, {"id": "Qwen2.5-1.5B-Instruct-q4f16_1-MLC", "label": "Qwen 2.5 1.5B (MLC)", "engine": "webllm", "arch": "mlc", "vendor": "Alibaba", "size_hint": "~1.0 GB", "default_dtype": "q4f16", "note": "Fast WebLLM MLC-compiled model", "supports_thinking": false, "supports_tools": true}, {"id": "Qwen2.5-7B-Instruct-q4f16_1-MLC", "label": "Qwen 2.5 7B (MLC)", "engine": "webllm", "arch": "mlc", "vendor": "Alibaba", "size_hint": "~4.5 GB", "default_dtype": "q4f16", "note": "Capable 7B WebLLM model; needs high VRAM", "supports_thinking": false, "supports_tools": true}, {"id": "Llama-3.1-8B-Instruct-q4f32_1-MLC", "label": "Llama 3.1 8B (MLC)", "engine": "webllm", "arch": "mlc", "vendor": "Meta", "size_hint": "~6.0 GB", "default_dtype": "q4", "note": "Works even without shader-f16; high VRAM", "supports_thinking": false, "supports_tools": true}, {"id": "gemma-2-2b-it-q4f16_1-MLC", "label": "Gemma 2 2B (MLC)", "engine": "webllm", "arch": "mlc", "vendor": "Google", "size_hint": "~1.6 GB", "default_dtype": "q4f16", "note": "Lightweight MLC Gemma 2", "supports_thinking": false, "supports_tools": true}, {"id": "Phi-3.5-mini-instruct-q4f16_1-MLC", "label": "Phi-3.5 Mini (MLC)", "engine": "webllm", "arch": "mlc", "vendor": "Microsoft", "size_hint": "~2.2 GB", "default_dtype": "q4f16", "note": "Compact MLC reasoning model", "supports_thinking": false, "supports_tools": true}]};
+const WORKER_SRC = "// Dedicated ES-module Web Worker for browser-side WebGPU LLM inference.\n// Supports two engines lazy-loaded on demand from CDN (zero build step):\n//   1. \"transformers\" \u2014 @huggingface/transformers v4 (Gemma 4 + Qwen3 + Llama 3.2 + Phi-4 + Granite + custom ONNX)\n//   2. \"webllm\"       \u2014 @mlc-ai/web-llm (MLC-compiled models + full prebuiltAppConfig catalog)\n\nlet tfMod = null;\nlet webllmMod = null;\nlet activeEngine = null; // \"transformers\" | \"webllm\" | null\nlet activeModelId = null;\nlet activeArch = null; // \"gemma4\" | \"causal\" | \"mlc\"\nlet activeDtype = null;\n\n// Transformers.js handles\nlet processor = null;\nlet tokenizer = null;\nlet tfModel = null;\nlet stoppingCriteria = null;\n\n// WebLLM handle\nlet mlcEngine = null;\n\nlet activeReqId = null;\nlet abortedReqId = null;\nconst lastProgressAt = new Map();\n\nconst post = (msg) => self.postMessage(msg);\n\nasync function probeWebGPU() {\n  if (!(\"gpu\" in navigator) || !navigator.gpu) {\n    return { supported: false, hasF16: false, error: \"WebGPU is not available in this browser. Use a recent Chrome, Edge, or Safari with WebGPU enabled.\" };\n  }\n  try {\n    const adapter = await navigator.gpu.requestAdapter({ powerPreference: \"high-performance\" });\n    if (!adapter) {\n      return { supported: false, hasF16: false, error: \"No WebGPU adapter found. Check hardware acceleration settings.\" };\n    }\n    const hasF16 = adapter.features?.has(\"shader-f16\") ?? false;\n    const info = adapter.info || (typeof adapter.requestAdapterInfo === \"function\" ? await adapter.requestAdapterInfo().catch(() => ({})) : {});\n    return {\n      supported: true,\n      hasF16,\n      vendor: info.vendor || \"\",\n      architecture: info.architecture || \"\",\n      device: info.device || \"\",\n      description: info.description || \"\",\n      maxBufferSize: adapter.limits?.maxBufferSize || 0,\n      maxStorageBufferBindingSize: adapter.limits?.maxStorageBufferBindingSize || 0,\n    };\n  } catch (err) {\n    return { supported: false, hasF16: false, error: String(err?.message || err) };\n  }\n}\n\nfunction buildToolSystemPrompt(tools) {\n  const lines = [\n    \"You have access to browser tools via the user's Chrome extension.\",\n    \"To call a tool, output EXACTLY one or more blocks using this format:\",\n    '<tool_call>{\"name\":\"TOOL_NAME\",\"arguments\":{...}}<\/tool_call>',\n    \"Only call tools from the list below. After emitting tool call(s), stop and wait for tool results before answering.\",\n    \"Available tools:\",\n  ];\n  for (const t of tools) {\n    const fn = t.function || t;\n    lines.push(`- ${fn.name}: ${fn.description || \"\"} Schema: ${JSON.stringify(fn.parameters || { type: \"object\", properties: {} })}`);\n  }\n  return lines.join(\"\\n\");\n}\n\nfunction normalizeMessagesForTemplate(messages) {\n  return messages.map((m) => {\n    const out = { role: m.role, content: m.content ?? \"\" };\n    if (Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {\n      out.tool_calls = m.tool_calls.map((c) => {\n        const fn = c.function || c;\n        let args = fn.arguments ?? {};\n        if (typeof args === \"string\") {\n          try { args = JSON.parse(args); } catch { args = {}; }\n        }\n        return {\n          id: c.id,\n          type: \"function\",\n          function: { name: fn.name, arguments: args },\n        };\n      });\n    }\n    if (m.tool_call_id) out.tool_call_id = m.tool_call_id;\n    if (m.name) out.name = m.name;\n    if (m.reasoning_content) out.reasoning_content = m.reasoning_content;\n    else if (m.reasoning) out.reasoning_content = m.reasoning;\n    return out;\n  });\n}\n\nfunction flattenMessagesForPromptTools(messages, tools) {\n  const toolPrompt = buildToolSystemPrompt(tools);\n  const out = [];\n  let injected = false;\n  for (const m of messages) {\n    if (m.role === \"system\") {\n      out.push({ role: \"system\", content: injected ? (m.content || \"\") : `${m.content || \"\"}\\n\\n${toolPrompt}`.trim() });\n      injected = true;\n      continue;\n    }\n    if (!injected) {\n      out.push({ role: \"system\", content: toolPrompt });\n      injected = true;\n    }\n    if (m.role === \"assistant\" && Array.isArray(m.tool_calls) && m.tool_calls.length > 0) {\n      const blocks = m.tool_calls.map((c) => {\n        const fn = c.function || c;\n        let args = fn.arguments ?? {};\n        if (typeof args === \"string\") {\n          try { args = JSON.parse(args); } catch { args = {}; }\n        }\n        return `<tool_call>${JSON.stringify({ name: fn.name, arguments: args })}<\/tool_call>`;\n      }).join(\"\\n\");\n      const text = [m.content || \"\", blocks].filter(Boolean).join(\"\\n\");\n      out.push({ role: \"assistant\", content: text });\n      continue;\n    }\n    if (m.role === \"tool\") {\n      const label = m.name || m.tool_call_id || \"tool\";\n      out.push({ role: \"user\", content: `<tool_response name=\"${label}\">\\n${m.content || \"\"}\\n<\/tool_response>` });\n      continue;\n    }\n    out.push({ role: m.role, content: m.content ?? \"\" });\n  }\n  if (!injected) out.push({ role: \"system\", content: toolPrompt });\n  return out;\n}\n\nfunction mergeConsecutiveRoles(messages) {\n  const merged = [];\n  for (const m of messages) {\n    if (merged.length > 0 && merged[merged.length - 1].role === m.role) {\n      merged[merged.length - 1].content += \"\\n\\n\" + (m.content || \"\");\n    } else {\n      merged.push({ ...m });\n    }\n  }\n  return merged;\n}\n\nasync function unloadCurrent() {\n  if (stoppingCriteria) {\n    try { stoppingCriteria.interrupt(); } catch {}\n    stoppingCriteria = null;\n  }\n  if (tfModel) {\n    try { if (typeof tfModel.dispose === \"function\") await tfModel.dispose(); } catch {}\n  }\n  tfModel = null;\n  processor = null;\n  tokenizer = null;\n  if (mlcEngine) {\n    try { if (typeof mlcEngine.unload === \"function\") await mlcEngine.unload(); } catch {}\n  }\n  mlcEngine = null;\n  activeEngine = null;\n  activeModelId = null;\n  activeArch = null;\n  activeDtype = null;\n}\n\nfunction emitProgress(info) {\n  const status = info.status || \"progress\";\n  const key = info.file || status || \"default\";\n  const now = performance.now();\n  const isTerminal = status === \"done\" || status === \"ready\" || status === \"initiate\";\n  if (!isTerminal && now - (lastProgressAt.get(key) || 0) < 80) return;\n  lastProgressAt.set(key, now);\n  const progress = typeof info.progress === \"number\"\n    ? info.progress\n    : (status === \"done\" || status === \"ready\" ? 100 : (status === \"initiate\" ? 0 : null));\n  post({\n    type: \"progress\",\n    status,\n    file: info.file || \"\",\n    progress,\n    loaded: typeof info.loaded === \"number\" ? info.loaded : null,\n    total: typeof info.total === \"number\" ? info.total : null,\n    text: info.text || \"\",\n  });\n}\n\nasync function ensureTransformers(cdnUrl) {\n  if (!tfMod) {\n    post({ type: \"status\", text: \"Loading Transformers.js v4 runtime...\" });\n    tfMod = await import(/* @vite-ignore */ cdnUrl);\n    if (tfMod.env) {\n      tfMod.env.allowLocalModels = false;\n    }\n  }\n  return tfMod;\n}\n\nasync function ensureWebLLM(cdnUrl) {\n  if (!webllmMod) {\n    post({ type: \"status\", text: \"Loading MLC WebLLM runtime...\" });\n    webllmMod = await import(/* @vite-ignore */ cdnUrl);\n  }\n  return webllmMod;\n}\n\nasync function handleLoad(msg) {\n  const { engine, model, arch, dtype, transformersCdn, webllmCdn } = msg;\n  const gpu = await probeWebGPU();\n  post({ type: \"gpu_info\", ...gpu });\n  if (!gpu.supported) {\n    throw new Error(gpu.error || \"WebGPU is not supported in this browser.\");\n  }\n\n  await unloadCurrent();\n  lastProgressAt.clear();\n\n  const resolvedEngine = engine === \"webllm\" || model.endsWith(\"-MLC\") ? \"webllm\" : \"transformers\";\n  if (resolvedEngine === \"webllm\") {\n    const webllm = await ensureWebLLM(webllmCdn || \"https://esm.run/@mlc-ai/web-llm\");\n    post({ type: \"status\", text: `Loading ${model} via MLC WebLLM...` });\n    mlcEngine = await webllm.CreateMLCEngine(model, {\n      initProgressCallback: (report) => {\n        emitProgress({\n          status: report.progress >= 1 ? \"ready\" : \"progress\",\n          file: model,\n          progress: typeof report.progress === \"number\" ? report.progress * 100 : null,\n          text: report.text || \"\",\n        });\n      },\n    });\n    activeEngine = \"webllm\";\n    activeModelId = model;\n    activeArch = \"mlc\";\n    activeDtype = model.includes(\"q4f32\") ? \"q4f32\" : \"q4f16\";\n    post({ type: \"loaded\", engine: activeEngine, model: activeModelId, arch: activeArch, dtype: activeDtype });\n    return;\n  }\n\n  // Transformers.js v4\n  const tf = await ensureTransformers(transformersCdn || \"https://cdn.jsdelivr.net/npm/@huggingface/transformers@4\");\n  const resolvedArch = arch === \"gemma4\" || model.toLowerCase().includes(\"gemma-4\") ? \"gemma4\" : \"causal\";\n  let resolvedDtype = dtype || \"q4f16\";\n  let note = \"\";\n  if (resolvedDtype === \"q4f16\" && !gpu.hasF16) {\n    resolvedDtype = \"q4\";\n    note = \"GPU adapter lacks shader-f16; automatically using q4 instead of q4f16.\";\n    post({ type: \"status\", text: note });\n  } else if (resolvedDtype === \"fp16\" && !gpu.hasF16) {\n    resolvedDtype = \"q4\";\n    note = \"GPU adapter lacks shader-f16; automatically using q4 instead of fp16.\";\n    post({ type: \"status\", text: note });\n  }\n\n  post({ type: \"status\", text: `Loading ${model} (${resolvedDtype}, WebGPU)...` });\n  const fallbackPool = gpu.hasF16\n    ? [resolvedDtype, \"q4f16\", \"q4\", \"q8\", \"fp16\"]\n    : [resolvedDtype, \"q4\", \"q8\"];\n  const tryDtypes = [...new Set(fallbackPool)];\n\n  const loadWithDtype = async (dt) => {\n    if (resolvedArch === \"gemma4\") {\n      if (!tf.Gemma4ForConditionalGeneration || !tf.AutoProcessor) {\n        throw new Error(\"Loaded @huggingface/transformers build does not expose Gemma4ForConditionalGeneration/AutoProcessor. Ensure v4 is loaded.\");\n      }\n      if (!processor) {\n        processor = await tf.AutoProcessor.from_pretrained(model, { progress_callback: emitProgress });\n        tokenizer = processor.tokenizer;\n      }\n      return tf.Gemma4ForConditionalGeneration.from_pretrained(model, {\n        dtype: dt,\n        device: \"webgpu\",\n        progress_callback: emitProgress,\n      });\n    }\n    if (!tokenizer) {\n      tokenizer = await tf.AutoTokenizer.from_pretrained(model, { progress_callback: emitProgress });\n    }\n    return tf.AutoModelForCausalLM.from_pretrained(model, {\n      dtype: dt,\n      device: \"webgpu\",\n      progress_callback: emitProgress,\n    });\n  };\n\n  let lastErr = null;\n  let bypassCacheTried = false;\n  for (let i = 0; i < tryDtypes.length; i++) {\n    const dt = tryDtypes[i];\n    try {\n      if (i > 0) {\n        post({ type: \"status\", text: `Retrying ${model} with dtype=${dt} (previous attempt failed)...` });\n      }\n      tfModel = await loadWithDtype(dt);\n      if (dt !== resolvedDtype) {\n        note = `${note ? note + \" \" : \"\"}Fell back from ${resolvedDtype} to ${dt}.`;\n      }\n      resolvedDtype = dt;\n      lastErr = null;\n      break;\n    } catch (err) {\n      lastErr = err;\n      const emsg = formatErr(err);\n      // Chrome rejects new Response(buf) for files >2 GiB in the Cache API; retry once with cache disabled.\n      // Also retry once uncached on tokenizer_class errors caused by stale/partial cached JSON.\n      if (!bypassCacheTried && tf.env && /exceeds the supported range|tokenizer_class/i.test(emsg)) {\n        bypassCacheTried = true;\n        processor = null;\n        tokenizer = null;\n        post({ type: \"status\", text: `Retrying ${model} (${dt}) without browser cache...` });\n        const prevCache = tf.env.useBrowserCache;\n        tf.env.useBrowserCache = false;\n        try {\n          tfModel = await loadWithDtype(dt);\n          note = `${note ? note + \" \" : \"\"}Loaded with browser cache bypassed.`;\n          resolvedDtype = dt;\n          lastErr = null;\n          break;\n        } catch (retryErr) {\n          lastErr = retryErr;\n        } finally {\n          tf.env.useBrowserCache = prevCache;\n        }\n      }\n      // Only retry other dtypes when the error looks like a missing quantized file / unsupported dtype.\n      if (!/404|could not locate|not found|unsupported dtype|no such file|cannot find/i.test(formatErr(lastErr))) {\n        break;\n      }\n    }\n  }\n  if (lastErr) {\n    throw lastErr;\n  }\n\n  activeEngine = \"transformers\";\n  activeModelId = model;\n  activeArch = resolvedArch;\n  activeDtype = resolvedDtype;\n  const gc = tfModel?.generation_config || {};\n  const samplingDefaults = {\n    source: \"generation_config.json\",\n    do_sample: gc.do_sample ?? null,\n    temperature: typeof gc.temperature === \"number\" ? gc.temperature : null,\n    top_p: typeof gc.top_p === \"number\" ? gc.top_p : null,\n    top_k: typeof gc.top_k === \"number\" ? gc.top_k : null,\n  };\n  post({ type: \"loaded\", engine: activeEngine, model: activeModelId, arch: activeArch, dtype: activeDtype, note, samplingDefaults });\n}\n\nfunction renderTransformersPrompt(messages, tools, thinking) {\n  const host = activeArch === \"gemma4\" && processor && typeof processor.apply_chat_template === \"function\"\n    ? processor\n    : tokenizer;\n  const toolList = Array.isArray(tools) ? tools : [];\n  const norm = normalizeMessagesForTemplate(messages);\n\n  const tryApply = (msgs, passTools) => {\n    const opts = {\n      tokenize: false,\n      add_generation_prompt: true,\n      enable_thinking: Boolean(thinking),\n    };\n    if (passTools && passTools.length > 0) opts.tools = passTools;\n    return host.apply_chat_template(msgs, opts);\n  };\n\n  if (toolList.length === 0) {\n    try {\n      return { prompt: tryApply(norm, []), toolMode: \"none\" };\n    } catch {\n      // Fallback for templates rejecting enable_thinking or system merging.\n      return {\n        prompt: host.apply_chat_template(mergeConsecutiveRoles(norm), { tokenize: false, add_generation_prompt: true }),\n        toolMode: \"none\",\n      };\n    }\n  }\n\n  // Try native Jinja tool template first; verify tool names actually appear in output.\n  try {\n    const native = tryApply(norm, toolList);\n    const firstName = toolList[0]?.function?.name || toolList[0]?.name || \"\";\n    if (typeof native === \"string\" && (!firstName || native.includes(firstName))) {\n      return { prompt: native, toolMode: \"native\" };\n    }\n  } catch {\n    // Fall through to prompt-injected <tool_call> format.\n  }\n\n  const fallbackMsgs = mergeConsecutiveRoles(flattenMessagesForPromptTools(messages, toolList));\n  try {\n    return { prompt: tryApply(fallbackMsgs, []), toolMode: \"prompt\" };\n  } catch {\n    return {\n      prompt: host.apply_chat_template(fallbackMsgs, { tokenize: false, add_generation_prompt: true }),\n      toolMode: \"prompt\",\n    };\n  }\n}\n\nfunction recommendedSamplingFor(modelId, arch, thinkOn) {\n  const id = String(modelId || \"\").toLowerCase();\n  if (/qwen-?3/.test(id)) {\n    return thinkOn\n      ? { temperature: 0.6, top_p: 0.95, top_k: 20, source: \"Qwen3 thinking preset\" }\n      : { temperature: 0.7, top_p: 0.8, top_k: 20, source: \"Qwen3 non-thinking preset\" };\n  }\n  if (arch === \"gemma4\" || /gemma-?4/.test(id)) {\n    const gc = tfModel?.generation_config || {};\n    if (typeof gc.temperature === \"number\" || typeof gc.top_p === \"number\") {\n      return {\n        temperature: typeof gc.temperature === \"number\" ? gc.temperature : null,\n        top_p: typeof gc.top_p === \"number\" ? gc.top_p : null,\n        top_k: typeof gc.top_k === \"number\" ? gc.top_k : null,\n        source: \"generation_config.json\",\n      };\n    }\n    return { temperature: 1.0, top_p: 0.95, top_k: 64, source: \"Gemma 4 preset\" };\n  }\n  return null; // defer to model's generation_config.json / engine defaults\n}\n\nconst EFFORT_HINTS = {\n  low: \"Keep your internal reasoning brief and focused before answering.\",\n  medium: \"Think carefully step by step before answering.\",\n  high: \"Reason thoroughly, checking edge cases before answering.\",\n};\n\nfunction applyEffortHint(messages, reasoningEffort) {\n  const hint = EFFORT_HINTS[reasoningEffort];\n  if (!hint) return messages;\n  const out = messages.map((m) => ({ ...m }));\n  const sysIdx = out.findIndex((m) => m.role === \"system\");\n  if (sysIdx >= 0) out[sysIdx].content = `${out[sysIdx].content || \"\"}\\n\\n${hint}`.trim();\n  else out.unshift({ role: \"system\", content: hint });\n  return out;\n}\n\nasync function handleGenerate(msg) {\n  const {\n    reqId,\n    messages,\n    tools = [],\n    reasoningEffort = null,\n    thinking = false,\n    maxTokens = 1024,\n    temperature = null,\n    topP = null,\n  } = msg;\n  const effort = reasoningEffort || (thinking ? \"medium\" : \"off\");\n  const thinkOn = effort !== \"off\";\n  const effectiveMessages = applyEffortHint(messages, effort);\n  if (!activeEngine) {\n    throw new Error(\"No model is loaded yet.\");\n  }\n  activeReqId = reqId;\n  abortedReqId = null;\n  const t0 = performance.now();\n\n  if (activeEngine === \"webllm\") {\n    const webMsgs = tools.length > 0 ? mergeConsecutiveRoles(flattenMessagesForPromptTools(effectiveMessages, tools)) : effectiveMessages;\n    post({ type: \"prompt_info\", reqId, promptTail: \"\", toolMode: tools.length > 0 ? \"prompt\" : \"none\" });\n    let promptTokens = 0;\n    let completionTokens = 0;\n    const req = {\n      messages: webMsgs,\n      stream: true,\n      stream_options: { include_usage: true },\n      max_tokens: maxTokens,\n    };\n    if (temperature !== null && temperature !== undefined) req.temperature = temperature;\n    if (topP !== null && topP !== undefined) req.top_p = topP;\n    const chunks = await mlcEngine.chat.completions.create(req);\n    for await (const chunk of chunks) {\n      if (abortedReqId === reqId) break;\n      const delta = chunk.choices?.[0]?.delta?.content;\n      if (delta) post({ type: \"token\", reqId, text: delta });\n      if (chunk.usage) {\n        promptTokens = chunk.usage.prompt_tokens || promptTokens;\n        completionTokens = chunk.usage.completion_tokens || completionTokens;\n      }\n    }\n    const secs = (performance.now() - t0) / 1000;\n    post({\n      type: \"done\",\n      reqId,\n      promptTokens,\n      completionTokens,\n      secs,\n      aborted: abortedReqId === reqId,\n    });\n    activeReqId = null;\n    return;\n  }\n\n  // Transformers.js v4\n  const { prompt, toolMode } = renderTransformersPrompt(effectiveMessages, tools, thinkOn);\n  console.debug(\"[webgpu prompt]\", { model: activeModelId, toolMode, chars: typeof prompt === \"string\" ? prompt.length : 0, prompt });\n  const promptTail = typeof prompt === \"string\" ? prompt.slice(-64) : \"\";\n  post({ type: \"prompt_info\", reqId, promptTail, toolMode });\n\n  let inputs;\n  if (activeArch === \"gemma4\" && processor) {\n    try {\n      inputs = await processor(prompt);\n    } catch {\n      inputs = tokenizer(prompt, { add_special_tokens: false });\n    }\n    if (!inputs || !inputs.input_ids) {\n      inputs = tokenizer(prompt, { add_special_tokens: false });\n    }\n  } else {\n    inputs = tokenizer(prompt, { add_special_tokens: false });\n  }\n\n  const promptTokens = inputs.input_ids?.dims?.at(-1) ?? inputs.input_ids?.size ?? 0;\n  stoppingCriteria = new tfMod.InterruptableStoppingCriteria();\n  const streamer = new tfMod.TextStreamer(tokenizer, {\n    skip_prompt: true,\n    skip_special_tokens: false,\n    callback_function: (text) => {\n      if (abortedReqId === reqId) return;\n      if (text) post({ type: \"token\", reqId, text });\n    },\n  });\n\n  const genOpts = {\n    ...inputs,\n    max_new_tokens: maxTokens,\n    streamer,\n    stopping_criteria: [stoppingCriteria],\n  };\n  // Apply model-type recommended sampling unless the user set explicit overrides.\n  const rec = (temperature === null && topP === null) ? recommendedSamplingFor(activeModelId, activeArch, thinkOn) : null;\n  if (temperature !== null && temperature !== undefined) {\n    if (temperature <= 0) {\n      genOpts.do_sample = false;\n    } else {\n      genOpts.do_sample = true;\n      genOpts.temperature = temperature;\n      if (topP !== null && topP !== undefined) genOpts.top_p = topP;\n    }\n  } else if (topP !== null && topP !== undefined) {\n    genOpts.do_sample = true;\n    genOpts.top_p = topP;\n  } else if (rec) {\n    genOpts.do_sample = true;\n    if (rec.temperature !== null) genOpts.temperature = rec.temperature;\n    if (rec.top_p !== null) genOpts.top_p = rec.top_p;\n    if (rec.top_k !== null) genOpts.top_k = rec.top_k;\n  }\n\n  const outputs = await tfModel.generate(genOpts);\n  const outTensor = outputs?.sequences ?? outputs;\n  const totalLen = outTensor?.dims?.at(-1) ?? promptTokens;\n  const completionTokens = Math.max(0, totalLen - promptTokens);\n  const secs = (performance.now() - t0) / 1000;\n  stoppingCriteria = null;\n  post({\n    type: \"done\",\n    reqId,\n    promptTokens,\n    completionTokens,\n    secs,\n    aborted: abortedReqId === reqId,\n  });\n  activeReqId = null;\n}\n\nfunction formatErr(err) {\n  if (!err) return \"Unknown error\";\n  if (typeof err === \"string\") return err;\n  const parts = [];\n  if (err.name && err.name !== \"Error\") parts.push(err.name);\n  if (err.message) parts.push(err.message);\n  if (err.cause) parts.push(`cause: ${err.cause?.message || String(err.cause)}`);\n  if (parts.length) return parts.join(\": \");\n  try { return JSON.stringify(err); } catch { return String(err); }\n}\n\nself.addEventListener(\"unhandledrejection\", (event) => {\n  const msg = formatErr(event.reason);\n  console.error(\"[webgpu-worker unhandledrejection]\", event.reason);\n  post({ type: \"error\", reqId: activeReqId, message: msg });\n});\n\nself.onmessage = async (event) => {\n  const msg = event.data || {};\n  try {\n    switch (msg.type) {\n      case \"check_gpu\": {\n        const gpu = await probeWebGPU();\n        post({ type: \"gpu_info\", ...gpu });\n        break;\n      }\n      case \"list_webllm_models\": {\n        const webllm = await ensureWebLLM(msg.webllmCdn || \"https://esm.run/@mlc-ai/web-llm\");\n        const list = (webllm.prebuiltAppConfig?.model_list || []).map((m) => ({\n          id: m.model_id,\n          vramMB: Math.round(m.vram_required_MB || 0),\n          lowResource: Boolean(m.low_resource_required),\n          modelType: m.model_type ?? 0,\n        }));\n        post({ type: \"webllm_models\", models: list });\n        break;\n      }\n      case \"load\":\n        await handleLoad(msg);\n        break;\n      case \"unload\":\n        await unloadCurrent();\n        post({ type: \"unloaded\" });\n        break;\n      case \"abort\":\n        abortedReqId = activeReqId;\n        if (stoppingCriteria) stoppingCriteria.interrupt();\n        if (mlcEngine && typeof mlcEngine.interruptGenerate === \"function\") {\n          mlcEngine.interruptGenerate();\n        }\n        break;\n      case \"generate\":\n        await handleGenerate(msg);\n        break;\n      default:\n        break;\n    }\n  } catch (err) {\n    activeReqId = null;\n    stoppingCriteria = null;\n    console.error(\"[webgpu-worker error]\", err);\n    post({\n      type: \"error\",\n      reqId: msg.reqId ?? null,\n      message: formatErr(err),\n    });\n  }\n};\n";
+const WORKER_BLOB_URL = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+function spawnWorker() {
+  const w = new Worker(WORKER_BLOB_URL, { type: 'module' });
+  w.onmessage = onWorkerMessage;
+  w.onerror = onWorkerError;
+  return w;
+}
+
+function resetWorker(statusText = '') {
+  if (workerGenWaiter) {
+    const gw = workerGenWaiter;
+    workerGenWaiter = null;
+    gw.reject(new Error('Model unloaded (worker terminated).'));
+  }
+  if (worker) {
+    worker.terminate();
+    worker = null;
+  }
+  loaded = null;
+  loadingModel = false;
+  workerNeedsReset = false;
+  fileProgress.clear();
+  showLoadbar(false);
+  worker = spawnWorker();
+  if (statusText) setModelStatus('', statusText);
+  $('loadBtn').disabled = false;
+  $('loadBtn').textContent = 'Load';
+  $('listWebllm').disabled = false;
+  showSampling();
+  worker.postMessage({ type: 'check_gpu' });
+}
+
+worker = spawnWorker();
+
+function findPreset(id) {
+  return (serverCfg.presets || []).find(p => p.id === id) || null;
+}
+
+function renderModelSelect() {
+  const sel = $('modelSelect');
+  const current = cfg.model || serverCfg.default_model;
+  const tfPresets = (serverCfg.presets || []).filter(p => p.engine === 'transformers');
+  const mlcPresets = (serverCfg.presets || []).filter(p => p.engine === 'webllm');
+  const presetIds = new Set(mlcPresets.map(p => p.id));
+  const extraMlc = extraWebllmModels.filter(m => !presetIds.has(m.id));
+  const opt = (id, label) => `<option value="${esc(id)}"${id === current ? ' selected' : ''}>${esc(label)}</option>`;
+  let html = '';
+  if (tfPresets.length) {
+    html += '<optgroup label="Transformers.js v4 (ONNX)">' +
+      tfPresets.map(p => opt(p.id, `${p.label} · ${p.size_hint}`)).join('') + '</optgroup>';
+  }
+  if (mlcPresets.length) {
+    html += '<optgroup label="MLC WebLLM (Curated)">' +
+      mlcPresets.map(p => opt(p.id, `${p.label} · ${p.size_hint}`)).join('') + '</optgroup>';
+  }
+  if (extraMlc.length) {
+    html += '<optgroup label="MLC WebLLM (Full Catalog)">' +
+      extraMlc.map(m => opt(m.id, `${m.id}${m.vramMB ? ' · ~' + (m.vramMB / 1024).toFixed(1) + 'GB' : ''}`)).join('') + '</optgroup>';
+  }
+  const allKnown = [...tfPresets.map(p => p.id), ...mlcPresets.map(p => p.id), ...extraMlc.map(m => m.id)];
+  if (current && !allKnown.includes(current)) {
+    html = opt(current, `${current} (custom)`) + html;
+  }
+  sel.innerHTML = html;
+}
+
+function startLoad(modelId, explicitEngine = '') {
+  if (loadingModel || busy) return;
+  // Terminate and respawn worker when switching models or after a failed load to guarantee full WebGPU VRAM release.
+  if (loaded || workerNeedsReset) {
+    resetWorker('releasing GPU…');
+  }
+  const p = findPreset(modelId);
+  const engine = explicitEngine && explicitEngine !== 'auto'
+    ? explicitEngine
+    : (p ? p.engine : (modelId.endsWith('-MLC') ? 'webllm' : 'transformers'));
+  const arch = p ? p.arch : (modelId.toLowerCase().includes('gemma-4') ? 'gemma4' : (engine === 'webllm' ? 'mlc' : 'causal'));
+  const dtype = $('dtype').value || (p ? p.default_dtype : 'q4f16');
+  cfg.model = modelId; cfg.engine = engine; cfg.dtype = dtype; save();
+  renderModelSelect();
+  loadingModel = true;
+  hideError();
+  fileProgress.clear();
+  setModelStatus('warn', 'loading…');
+  $('loadBtn').disabled = true;
+  startLoadTimer();
+  showLoadbar(true, `Starting load: ${modelId} (${engine})`, 2);
+  worker.postMessage({
+    type: 'load', engine, model: modelId, arch, dtype,
+    transformersCdn: serverCfg.transformers_cdn,
+    webllmCdn: serverCfg.webllm_cdn,
+  });
+}
+
+$('loadBtn').onclick = () => startLoad($('modelSelect').value);
+$('modelSelect').onchange = () => {
+  const p = findPreset($('modelSelect').value);
+  cfg.model = $('modelSelect').value;
+  if (p) $('modelNote').textContent = `${p.vendor} · ${p.size_hint} · ${p.note}`;
+  save();
+  showSampling();
+};
+$('loadCustom').onclick = () => {
+  const id = $('customModel').value.trim();
+  if (!id) return;
+  startLoad(id, $('customEngine').value);
+};
+$('listWebllm').onclick = () => {
+  $('listWebllm').disabled = true;
+  $('listWebllm').textContent = 'Fetching WebLLM catalog…';
+  worker.postMessage({ type: 'list_webllm_models', webllmCdn: serverCfg.webllm_cdn });
+};
+$('cancelLoad').onclick = () => {
+  if (!loadingModel) return;
+  resetWorker('cancelled');
+  $('statText').textContent = 'Model load cancelled (worker terminated).';
+};
+$('unloadBtn').onclick = () => {
+  if (busy) {
+    abortFlag = true;
+    for (const cancel of approvalPending.values()) cancel();
+  }
+  resetWorker('unloaded');
+  hideError();
+  $('statText').textContent = 'Unloaded model and terminated WebGPU worker (VRAM released).';
+  $('modelNote').textContent = 'Model unloaded. Cached weights remain on disk for fast reload.';
+};
+$('clearCacheBtn').onclick = async () => {
+  if (!('caches' in window)) { $('modelNote').textContent = 'Cache API unavailable in this browser.'; return; }
+  const keys = await caches.keys();
+  let removed = 0;
+  for (const k of keys) {
+    if (/transformers|onnx|webllm/i.test(k)) { await caches.delete(k); removed++; }
+  }
+  $('modelNote').textContent = `Cleared ${removed} model/runtime cache(s). Reload a model to re-download cleanly.`;
+};
+
+// ---------------- Settings / Tool UI ----------------
+if (cfg.theme) document.documentElement.dataset.theme = cfg.theme;
+const EFFORT_MAX_TOKENS = { off: 1024, low: 1536, medium: 3072, high: 4096 };
+function currentModelId() {
+  return loaded?.model || $('modelSelect').value || cfg.model || serverCfg.default_model;
+}
+function modelSupportsThinking(modelId) {
+  const p = findPreset(modelId);
+  if (p) return Boolean(p.supports_thinking);
+  return /gemma-?4|qwen-?3|smollm-?3|deepseek-?r1|think|reasoning/i.test(String(modelId || ''));
+}
+function effectiveReasoningEffort() {
+  return modelSupportsThinking(currentModelId()) ? (cfg.think || 'off') : 'off';
+}
+function describeRecommendedSampling(modelId, effort) {
+  const id = String(modelId || '').toLowerCase();
+  if (/qwen-?3/.test(id)) {
+    return effort !== 'off'
+      ? 'Qwen 3 thinking profile: temp=0.6, top_p=0.95, top_k=20'
+      : 'Qwen 3 non-thinking profile: temp=0.7, top_p=0.8, top_k=20';
+  }
+  const sd = loaded?.model === modelId ? loaded.samplingDefaults : null;
+  if (sd && (sd.temperature !== null || sd.top_p !== null || sd.top_k !== null)) {
+    const parts = [];
+    if (sd.temperature !== null) parts.push(`temp=${sd.temperature}`);
+    if (sd.top_p !== null) parts.push(`top_p=${sd.top_p}`);
+    if (sd.top_k !== null) parts.push(`top_k=${sd.top_k}`);
+    return `From generation_config.json: ${parts.join(', ')}`;
+  }
+  if (/gemma-?4/.test(id)) return 'Gemma 4 preset: temp=1.0, top_p=0.95, top_k=64';
+  return 'Uses the loaded model\'s built-in sampling defaults.';
+}
+function showSampling() {
+  const modelId = currentModelId();
+  const canThink = modelSupportsThinking(modelId);
+  const thinkEl = $('think');
+  thinkEl.disabled = !canThink;
+  thinkEl.style.opacity = canThink ? '' : '0.55';
+  thinkEl.title = canThink
+    ? 'Reasoning effort (enables template thinking, effort guidance, and auto token headroom)'
+    : 'This model type does not use a thinking/reasoning mode';
+  thinkEl.value = canThink ? (cfg.think || 'off') : 'off';
+  const effort = effectiveReasoningEffort();
+  const useDef = cfg.temp === null && cfg.topP === null;
+  $('sdef').checked = useDef;
+  $('tv').textContent = cfg.temp === null ? 'model default' : cfg.temp;
+  $('tpv').textContent = cfg.topP === null ? 'model default' : cfg.topP;
+  $('temp').disabled = cfg.temp === null;
+  $('topp').disabled = cfg.topP === null;
+  $('recInfo').textContent = useDef
+    ? describeRecommendedSampling(modelId, effort)
+    : 'Using your manual sampling overrides.';
+  $('max').placeholder = canThink
+    ? `auto (${EFFORT_MAX_TOKENS[effort] || 1024} for reasoning: ${effort})`
+    : 'auto (1024)';
+  const acEl = $('autoCompact');
+  if (acEl) acEl.checked = cfg.autoCompact !== false;
+  const caEl = $('compactAt');
+  if (caEl) {
+    caEl.value = cfg.compactAt;
+    caEl.disabled = cfg.autoCompact === false;
+  }
+}
+$('think').value = cfg.think;
+$('think').onchange = e => { cfg.think = e.target.value; save(); showSampling(); };
+$('theme').onclick = () => {
+  const dark = document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  cfg.theme = dark ? 'light' : 'dark'; document.documentElement.dataset.theme = cfg.theme; save();
+};
+$('cfg').onclick = () => { $('panel').classList.toggle('open'); if (extReady) refreshTabs(); };
+$('close').onclick = () => $('panel').classList.remove('open');
+$('dtype').value = cfg.dtype; $('dtype').onchange = e => { cfg.dtype = e.target.value; save(); };
+$('temp').value = cfg.temp ?? 1;
+$('topp').value = cfg.topP ?? 0.95;
+$('sdef').onchange = e => {
+  if (e.target.checked) { cfg.temp = null; cfg.topP = null; }
+  else { cfg.temp = +$('temp').value; cfg.topP = +$('topp').value; }
+  save(); showSampling();
+};
+$('temp').oninput = e => { cfg.temp = +e.target.value; save(); showSampling(); };
+$('topp').oninput = e => { cfg.topP = +e.target.value; save(); showSampling(); };
+$('max').value = cfg.max ?? '';
+$('max').onchange = e => { const v = +e.target.value; cfg.max = v ? Math.max(64, v) : null; save(); };
+$('sys').value = cfg.sys; $('sys').onchange = e => { cfg.sys = e.target.value; save(); updateCtxMeter(); };
+$('autoCompact').onchange = e => {
+  cfg.autoCompact = e.target.checked;
+  save(); showSampling(); updateCtxMeter();
+};
+$('compactAt').onchange = e => {
+  const v = Math.round(+e.target.value || 8500);
+  cfg.compactAt = Math.max(2000, Math.min(14000, v));
+  e.target.value = cfg.compactAt;
+  save(); updateCtxMeter();
+};
+showSampling();
+
+const enabledToolNames = () => (cfg.toolsOn ? cfg.tools.filter(n => TOOL_DEFS.some(t => t.name === n)) : []);
+const CTX_SOFT_GUIDE = 16384;
+const KEEP_RECENT_TOOL_OUTPUTS = 2;
+const SUMMARY_MAX_INPUT_CHARS = 16000;
+const SUMMARY_MAX_PREV_CHARS = 3000;
+const SUMMARY_MAX_OUTPUT_TOKENS = 640;
+
+let contextSummary = '';
+let summaryUserGoal = '';
+let compactedUpTo = 0;
+let summaryMeta = { savedTok: 0, runs: 0, compactedMsgs: 0 };
+let lastActualCtx = 0;
+let lastActualHistIdx = -1;
+let lastDisplayedCtx = 0;
+
+const fmtTok = (n) => Math.round(n).toLocaleString();
+function approxTok(str) { return str ? Math.ceil(String(str).length / 4) : 0; }
+function msgChars(m) {
+  return String(m?.content || '').length +
+    String(m?.reasoning_content || '').length +
+    (Array.isArray(m?.tool_calls) ? JSON.stringify(m.tool_calls).length : 0);
+}
+function resetCompaction() {
+  contextSummary = '';
+  summaryUserGoal = '';
+  compactedUpTo = 0;
+  summaryMeta = { savedTok: 0, runs: 0, compactedMsgs: 0 };
+}
+
+// Group history[startIdx..] into atomic units starting at each non-'tool' message
+// so assistant(tool_calls) and its matching role:'tool' responses are never split apart.
+function groupHistoryUnits(msgs, startIdx = 0) {
+  const units = [];
+  for (let i = startIdx; i < msgs.length; i++) {
+    if (msgs[i].role === 'tool' && units.length) {
+      units[units.length - 1].end = i + 1;
+      units[units.length - 1].toolCount += 1;
+    } else {
+      units.push({ start: i, end: i + 1, toolCount: 0 });
+    }
+  }
+  return units;
+}
+
+// Keep summary + the last 2 tool outputs (snapped to their owning assistant/tool_calls unit).
+// When the conversation ends on a fresh user message, keep that user message and summarize prior turns.
+function findCompactSplit(msgs, startIdx = 0, { force = false } = {}) {
+  const units = groupHistoryUnits(msgs, startIdx);
+  if (units.length < 2) return startIdx;
+  const lastUnit = units[units.length - 1];
+  const endsWithUser = msgs[lastUnit.start].role === 'user';
+  let splitIdx = startIdx;
+
+  if (endsWithUser) {
+    splitIdx = lastUnit.start;
+  } else {
+    const totalToolOutputs = units.reduce((sum, u) => sum + u.toolCount, 0);
+    if (totalToolOutputs > 0) {
+      let keptTools = 0;
+      let keepFromUnit = units.length - 1;
+      for (let u = units.length - 1; u >= 0; u--) {
+        keepFromUnit = u;
+        keptTools += units[u].toolCount;
+        if (keptTools >= KEEP_RECENT_TOOL_OUTPUTS) break;
+      }
+      splitIdx = units[keepFromUnit].start;
+      // On manual Compact, if keeping 2 tool outputs leaves too little to summarize,
+      // fall back to keeping just the last unit so the user can still reclaim context.
+      if (force && units.length >= 2) {
+        let ch = 0;
+        for (let i = startIdx; i < splitIdx; i++) ch += msgChars(msgs[i]);
+        if (ch < 250) splitIdx = units[units.length - 1].start;
+      }
+    } else {
+      const keepUnits = Math.min(2, units.length - 1);
+      splitIdx = units[units.length - keepUnits].start;
+    }
+  }
+
+  if (splitIdx <= startIdx) return startIdx;
+  let compactChars = 0;
+  for (let i = startIdx; i < splitIdx; i++) compactChars += msgChars(msgs[i]);
+  if (compactChars < (force ? 250 : 1200)) return startIdx;
+  return splitIdx;
+}
+
+function clipMiddle(str, maxLen) {
+  const s = String(str || '');
+  if (s.length <= maxLen) return s;
+  const head = Math.floor(maxLen * 0.7);
+  const tail = Math.max(0, maxLen - head - 40);
+  const removed = s.length - head - tail;
+  return `${s.slice(0, head)}\n... [clipped ${removed} chars] ...\n${tail ? s.slice(-tail) : ''}`;
+}
+
+function buildSummarizerMessages(prevSummary, toCompact) {
+  const prev = prevSummary ? clipMiddle(prevSummary, SUMMARY_MAX_PREV_CHARS) : '';
+  const prevBlock = prev ? `Previous summary:\n${prev}\n\n` : '';
+  const remaining = Math.max(4000, SUMMARY_MAX_INPUT_CHARS - prevBlock.length);
+  const toolCount = toCompact.filter(m => m.role === 'tool').length || 1;
+  const perToolCap = Math.min(2800, Math.max(350, Math.floor((remaining * 0.75) / toolCount)));
+
+  const lines = [];
+  let used = 0;
+  for (const m of toCompact) {
+    let entry = '';
+    if (m.role === 'user') {
+      entry = `USER: ${clipMiddle(m.content || '', 1000)}`;
+    } else if (m.role === 'assistant') {
+      const parts = [];
+      if (m.content && String(m.content).trim()) parts.push(clipMiddle(String(m.content).trim(), 800));
+      if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
+        const calls = m.tool_calls.map(c => `${c.function?.name || c.name}(${clipMiddle(String(c.function?.arguments || ''), 240)})`).join('; ');
+        parts.push(`TOOL_CALLS: ${calls}`);
+      }
+      if (!parts.length) continue;
+      entry = `ASSISTANT: ${parts.join('\n')}`;
+    } else if (m.role === 'tool') {
+      entry = `TOOL_RESULT(${m.name || 'tool'}): ${clipMiddle(m.content || '', perToolCap)}`;
+    } else {
+      continue;
+    }
+    if (used + entry.length > remaining) {
+      const left = remaining - used;
+      if (left > 160) lines.push(clipMiddle(entry, left));
+      break;
+    }
+    lines.push(entry);
+    used += entry.length + 2;
+  }
+
+  const sysPrompt = [
+    'Compact the earlier conversation and browser tool steps below into a concise, factual working summary so the assistant can continue seamlessly.',
+    'Output ONLY the summary text (no preamble, no tool calls). Keep exact URLs, tab IDs, folder/file names, data-ids, counts, and error strings.',
+    'Use short bullet sections (omit empty ones): Goal, State, Done, Failed/Skip, Next.',
+  ].join('\n');
+  const userContent = `${prevBlock}New messages to fold into the summary:\n${lines.join('\n\n')}`;
+  return [
+    { role: 'system', content: sysPrompt },
+    { role: 'user', content: userContent },
+  ];
+}
+
+function buildContextMessages(baseSystem) {
+  const activeTail = history.slice(compactedUpTo);
+  const sysParts = [];
+  if (baseSystem) sysParts.push(baseSystem);
+
+  if (contextSummary && activeTail.length > 0 && activeTail[0].role === 'user') {
+    sysParts.push(`[Summary of earlier conversation & tool steps]\n${contextSummary}`);
+    return (sysParts.length ? [{ role: 'system', content: sysParts.join('\n\n') }] : []).concat(activeTail);
+  }
+
+  const out = sysParts.length ? [{ role: 'system', content: sysParts.join('\n\n') }] : [];
+  if (contextSummary) {
+    const anchor = [];
+    if (summaryUserGoal) anchor.push(`Original user request:\n${summaryUserGoal}`);
+    anchor.push(`[Summary of earlier steps — already completed, do not repeat]\n${contextSummary}`);
+    if (activeTail.length > 0) anchor.push('Continue from the latest tool results below.');
+    out.push({ role: 'user', content: anchor.join('\n\n') });
+  }
+  return out.concat(activeTail);
+}
+
+function updateCtxMeter({ reset = false, actual = null } = {}) {
+  if (reset) {
+    lastActualCtx = 0;
+    lastActualHistIdx = -1;
+    lastDisplayedCtx = 0;
+  }
+  const sysText = cfg.sys.trim() || defaultToolSystemPrompt();
+  const sysTok = approxTok(sysText);
+  const toolTok = estTokens(enabledToolNames());
+  const sumTok = contextSummary ? approxTok(contextSummary) + approxTok(summaryUserGoal) + 24 : 0;
+  let msgTok = 0;
+  let toolResTok = 0;
+  let extraAfterActual = 0;
+  for (let i = compactedUpTo; i < history.length; i++) {
+    const m = history[i];
+    const t = approxTok(m.content || '') +
+      approxTok(m.reasoning_content || '') +
+      (Array.isArray(m.tool_calls) ? approxTok(JSON.stringify(m.tool_calls)) : 0) + 4;
+    if (m.role === 'tool') toolResTok += t;
+    else msgTok += t;
+    if (lastActualHistIdx >= 0 && i >= lastActualHistIdx) extraAfterActual += t;
+  }
+  const estTotal = sysTok + toolTok + sumTok + msgTok + toolResTok;
+  if (actual && actual.promptTokens > 0) {
+    lastActualCtx = actual.promptTokens + (actual.completionTokens || 0);
+    // finishBlock runs before assistantMsg is pushed, so this measurement covers up to history.length + 1.
+    lastActualHistIdx = history.length + 1;
+    extraAfterActual = 0;
+  }
+  const exact = lastActualCtx > 0 && extraAfterActual === 0 && history.length <= lastActualHistIdx;
+  const total = lastActualCtx > 0 && history.length >= compactedUpTo
+    ? lastActualCtx + extraAfterActual
+    : estTotal;
+  const delta = reset ? 0 : total - lastDisplayedCtx;
+  if (total !== lastDisplayedCtx || reset) lastDisplayedCtx = total;
+
+  const pct = Math.min(100, (total / CTX_SOFT_GUIDE) * 100);
+  const bar = $('ctxBar');
+  if (bar) {
+    bar.style.width = pct.toFixed(1) + '%';
+    bar.className = pct > 90 ? 'full' : pct > 75 ? 'warn' : '';
+  }
+  const txt = $('ctxText');
+  if (txt) {
+    const savedTag = summaryMeta.savedTok > 0 ? ` (saved ~${fmtTok(summaryMeta.savedTok)})` : '';
+    txt.textContent = `ctx: ${exact ? '' : '~'}${fmtTok(total)} / ${fmtTok(CTX_SOFT_GUIDE)} tok${savedTag}`;
+    txt.title = `System: ~${fmtTok(sysTok)} · Tool schemas: ~${fmtTok(toolTok)} · Summary: ~${fmtTok(sumTok)} (${summaryMeta.runs}x, ${summaryMeta.compactedMsgs} msgs) · Active chat: ~${fmtTok(msgTok)} · Tool outputs: ~${fmtTok(toolResTok)} · Auto-compact: ${cfg.autoCompact !== false ? fmtTok(cfg.compactAt) + ' tok (keeps last 2 tool outputs)' : 'off'} · Soft browser guide: 16K (wasm32 SafeInt overflows past ~15–16K)`;
+  }
+  const dEl = $('ctxDelta');
+  if (dEl) {
+    if (delta > 0) { dEl.textContent = `+${fmtTok(delta)}`; dEl.style.color = delta > 1500 ? 'var(--warn)' : 'var(--muted)'; }
+    else if (delta < 0) { dEl.textContent = `${fmtTok(delta)}`; dEl.style.color = 'var(--ok)'; }
+    else if (reset) { dEl.textContent = ''; }
+  }
+  const cb = $('compactBtn');
+  if (cb) {
+    const canSplit = findCompactSplit(history, compactedUpTo, { force: true }) > compactedUpTo;
+    cb.disabled = busy || !loaded || !canSplit;
+  }
+}
+
+function renderTools() {
+  const names = enabledToolNames();
+  const on = cfg.toolsOn && names.length > 0;
+  const tokEst = estTokens(names);
+  $('tools').className = 'toggle' + (on ? ' on' : '');
+  $('tools').innerHTML = 'Tools: ' + (on ? `On <small>${names.length} · ~${tokEst} tok</small>` : 'Off');
+  $('toolnote').textContent = on
+    ? `${names.length} tool(s) selected (~${tokEst} prompt tokens). Enable only the groups you need.`
+    : `Tools are off (~${estTokens(cfg.tools)} tokens if switched on). Enable only the tools you need.`;
+  $('hint').textContent = on
+    ? `Tools on (${names.length}, ~${tokEst} tok) · eval/mutation/CDP ask first · allowed tabs only`
+    : 'Inference runs locally on your browser GPU · Enter to send, Shift+Enter for a new line';
+  $('toollist').innerHTML = TOOL_GROUPS.map(g => {
+    const activeInGroup = g.tools.filter(n => cfg.tools.includes(n));
+    const allChecked = activeInGroup.length === g.tools.length;
+    const gTok = estTokens(g.tools);
+    const items = g.tools.map(n => {
+      const t = toolMeta(n);
+      return `<div class="trow" style="padding-left:18px"><input type="checkbox" data-tool="${t.name}"${cfg.tools.includes(t.name) ? ' checked' : ''}>` +
+        `<b>${t.name}</b>` +
+        (t.needs_approval ? '<span class="badge2 ask">asks</span>' : '<span class="badge2">auto</span>') +
+        (cfg.auto.includes(t.name) ? '<span class="badge2">always</span>' : '') +
+        `</div>`;
+    }).join('');
+    return `<details style="margin:8px 0;border:1px solid var(--border);border-radius:10px;padding:4px 8px;background:var(--panel)">` +
+      `<summary style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;list-style:none">` +
+      `<input type="checkbox" data-group="${g.id}"${allChecked ? ' checked' : ''}>` +
+      `<b>${esc(g.label)}</b><span style="color:var(--muted);font-size:11.5px">${activeInGroup.length}/${g.tools.length} · ~${gTok} tok</span>` +
+      `</summary><div class="note" style="margin:2px 0 4px 22px">${esc(g.note)}</div>${items}</details>`;
+  }).join('');
+  for (const g of TOOL_GROUPS) {
+    const el = $('toollist').querySelector(`input[data-group="${g.id}"]`);
+    const cnt = g.tools.filter(n => cfg.tools.includes(n)).length;
+    if (el) el.indeterminate = cnt > 0 && cnt < g.tools.length;
+  }
+  $('trust').innerHTML = cfg.auto.length
+    ? `<a href="#" id="resetauto">Reset "always allow" (${cfg.auto.length})</a>`
+    : 'Sensitive actions always prompt unless you choose "Always allow".';
+  const ra = $('resetauto'); if (ra) ra.onclick = e => { e.preventDefault(); cfg.auto = []; save(); renderTools(); };
+  updateCtxMeter();
+}
+$('toollist').addEventListener('change', e => {
+  const gid = e.target.dataset.group;
+  if (gid) {
+    const g = TOOL_GROUPS.find(x => x.id === gid);
+    if (!g) return;
+    cfg.tools = e.target.checked
+      ? [...new Set([...cfg.tools, ...g.tools])]
+      : cfg.tools.filter(x => !g.tools.includes(x));
+    save(); renderTools();
+    return;
+  }
+  const n = e.target.dataset.tool; if (!n) return;
+  cfg.tools = e.target.checked ? [...new Set([...cfg.tools, n])] : cfg.tools.filter(x => x !== n);
+  save(); renderTools();
+});
+$('tools').onclick = () => {
+  cfg.toolsOn = !cfg.toolsOn;
+  if (cfg.toolsOn && !cfg.tools.length) cfg.tools = DEFAULT_TOOLS;
+  save(); renderTools();
+  if (cfg.toolsOn && !extReady) $('panel').classList.add('open');
+};
+
+// ---------------- Chat Rendering ----------------
+log.addEventListener('click', e => {
+  if (e.target.matches('[data-copy]')) {
+    navigator.clipboard.writeText(e.target.closest('pre').querySelector('code').textContent);
+    e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy', 1200);
+  }
+});
+const SUGGEST = [
+  'Explain WebGPU compute shaders in 4 bullet points',
+  'Write a compact JS helper to inspect DOM event listeners',
+  'List my open browser tabs and summarize the active one',
+];
+function renderEmpty() {
+  log.innerHTML = `<div class="empty"><h2>Local WebGPU Chat</h2>` +
+    `<div>Gemma 4, Qwen 3, Llama 3.2, Phi-4, Granite, and MLC WebLLM — 100% on your GPU.</div>` +
+    `<div class="setup-card"><h4>Quick start</h4><ol>` +
+    `<li>Pick a model in the header (default: <code>Gemma 4 E2B</code>) and click <b>Load</b>.</li>` +
+    `<li>For browser tab &amp; DevTools control using your logged-in sessions, open <code>chrome://extensions</code> → Developer mode → <b>Load unpacked</b> → select <a href="./extension.zip" download>extension.zip</a> (<a href="https://github.com/tech1900/tech1900.github.io/tree/main/webgpu/extension" target="_blank" rel="noopener">source</a>), then reload this page.</li>` +
+    `<li>Switch <b>Tools</b> on and check the tabs you want the model allowed to access in <b>Settings</b>.</li>` +
+    `</ol></div>` +
+    `<div class="chips">${SUGGEST.map(s => `<button type="button" class="chip">${esc(s)}</button>`).join('')}</div></div>`;
+  log.querySelectorAll('.chip').forEach(c => c.onclick = () => { q.value = c.textContent; $('f').requestSubmit(); });
+}
+const bottom = () => { scroller.scrollTop = scroller.scrollHeight; };
+function addUser(text, hidx) {
+  const r = document.createElement('div');
+  r.className = 'row user';
+  r.dataset.hidx = String(hidx);
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = text;
+  const um = document.createElement('div');
+  um.className = 'user-meta';
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.textContent = 'Edit';
+  const t = document.createElement('div');
+  t.className = 'turn';
+  editBtn.onclick = () => startEditUser(r, b, um, t);
+  um.appendChild(editBtn);
+  r.appendChild(b);
+  r.appendChild(um);
+  log.appendChild(r);
+  log.appendChild(t);
+  return t;
+}
+
+function startEditUser(row, bubble, meta, turn) {
+  if (busy || bubble.classList.contains('editing')) return;
+  const idx = Number(row.dataset.hidx);
+  if (!Number.isInteger(idx) || !history[idx] || history[idx].role !== 'user') return;
+  const orig = history[idx].content;
+  bubble.classList.add('editing');
+  meta.style.display = 'none';
+  bubble.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'user-edit';
+  const ta = document.createElement('textarea');
+  ta.value = orig;
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.textContent = 'Cancel';
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'save';
+  saveBtn.textContent = 'Save & Resend';
+  acts.appendChild(cancelBtn);
+  acts.appendChild(saveBtn);
+  wrap.appendChild(ta);
+  wrap.appendChild(acts);
+  bubble.appendChild(wrap);
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.min(Math.max(ta.scrollHeight, 64), 260) + 'px'; };
+  ta.addEventListener('input', fit);
+  fit();
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+
+  const restore = (text) => {
+    bubble.classList.remove('editing');
+    bubble.textContent = text;
+    meta.style.display = '';
+  };
+  const commit = () => {
+    const next = ta.value.trim();
+    if (!next) return;
+    history[idx].content = next;
+    history.length = idx + 1;
+    if (idx < compactedUpTo) resetCompaction();
+    lastActualCtx = 0; lastActualHistIdx = -1;
+    updateCtxMeter();
+    // Remove every turn after this user message.
+    while (turn.nextSibling) turn.nextSibling.remove();
+    turn.innerHTML = '';
+    restore(next);
+    runTurn(turn);
+  };
+  cancelBtn.onclick = () => restore(orig);
+  saveBtn.onclick = commit;
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); restore(orig); }
+    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || (!e.shiftKey && !e.isComposing))) {
+      e.preventDefault();
+      commit();
+    }
+  });
+}
+function addBlock(turn) {
+  const r = document.createElement('div'); r.className = 'row assistant';
+  r.innerHTML = '<div class="avatar"></div><div class="bubble"><details class="think" hidden><summary>Thinking</summary><div></div></details><div class="md"></div><div class="meta"></div></div>';
+  turn.appendChild(r);
+  return {
+    row: r, think: r.querySelector('details'), tsum: r.querySelector('summary'), tbody: r.querySelector('details div'),
+    body: r.querySelector('.md'), meta: r.querySelector('.meta'),
+    answer: '', thought: '', t0: performance.now(), tStart: 0, tEnd: 0,
+  };
+}
+function onThink(b, s) {
+  if (!b.tStart) { b.tStart = performance.now(); b.think.hidden = false; b.think.open = true; b.tsum.classList.add('live'); b.tsum.textContent = 'Thinking'; }
+  b.thought += s; b.tbody.textContent = b.thought;
+}
+function endThink(b) {
+  if (b.tStart && !b.tEnd) { b.tEnd = performance.now(); b.tsum.classList.remove('live'); b.think.open = false; }
+}
+function onText(b, s) { endThink(b); b.answer += s; b.body.classList.add('cursor'); b.body.innerHTML = md(b.answer); }
+function finishBlock(b, stats, toolMode) {
+  endThink(b); b.body.classList.remove('cursor');
+  if (!b.answer && !b.thought) { b.row.remove(); return; }
+  b.body.innerHTML = md(b.answer || '');
+  const secs = stats?.secs || ((performance.now() - b.t0) / 1000);
+  const n = stats?.completionTokens || 0;
+  if (b.tStart) b.tsum.textContent = `Thought for ${((b.tEnd - b.tStart) / 1000).toFixed(1)}s`;
+  const parts = [];
+  if (n) parts.push(`${n} tok`);
+  if (n && secs > 0) parts.push(`${(n / secs).toFixed(1)} tok/s`);
+  parts.push(`${secs.toFixed(1)}s`);
+  if (toolMode && toolMode !== 'none') parts.push(`tools: ${toolMode}`);
+  if (stats?.aborted) parts.push('stopped');
+  b.meta.innerHTML = `<span>${esc(parts.join(' · '))}</span>`;
+  if (stats?.promptTokens) {
+    $('statText').textContent = `Last turn: ${stats.promptTokens} prompt + ${n} gen tokens (${secs > 0 && n ? (n / secs).toFixed(1) : '–'} tok/s)`;
+    updateCtxMeter({ actual: { promptTokens: stats.promptTokens, completionTokens: n } });
+  }
+}
+
+function setBusy(b) {
+  busy = b;
+  sendBtn.textContent = b ? 'Stop' : 'Send';
+  sendBtn.classList.toggle('stop', b);
+  const cb = $('compactBtn');
+  if (cb) {
+    const canSplit = findCompactSplit(history, compactedUpTo, { force: true }) > compactedUpTo;
+    cb.disabled = b || !loaded || !canSplit;
+  }
+}
+
+function askApproval(turn, call) {
+  const sum = summarizeTool(call.name, call.arguments);
+  const c = document.createElement('div');
+  c.className = 'tool';
+  c.innerHTML = `<div class="head"><span class="name">${esc(call.name)}</span><span class="summary" title="${esc(sum)}">${esc(sum)}</span><span class="status run">needs approval</span></div>` +
+    `<details><summary>arguments</summary><pre class="args">${esc(JSON.stringify(call.arguments, null, 2))}</pre></details>`;
+  const a = document.createElement('div');
+  a.className = 'actions';
+  a.innerHTML = `<button class="allow">Allow</button><button class="always">Always allow ${esc(call.name)}</button><button class="deny">Deny</button>`;
+  c.insertBefore(a, c.querySelector('details'));
+  turn.appendChild(c);
+  bottom();
+  return new Promise((resolve) => {
+    const done = (allow, always = false) => {
+      approvalPending.delete(call.id);
+      a.remove();
+      c.querySelector('.status').textContent = allow ? 'running' : 'denied';
+      if (!allow) c.querySelector('.status').className = 'status err';
+      if (always) { cfg.auto = [...new Set([...cfg.auto, call.name])]; save(); renderTools(); }
+      resolve({ allow, card: c });
+    };
+    approvalPending.set(call.id, () => done(false));
+    a.querySelector('.allow').onclick = () => done(true, false);
+    a.querySelector('.always').onclick = () => done(true, true);
+    a.querySelector('.deny').onclick = () => done(false, false);
+  });
+}
+
+function addRunningCard(turn, call) {
+  const sum = summarizeTool(call.name, call.arguments);
+  const c = document.createElement('div');
+  c.className = 'tool';
+  c.innerHTML = `<div class="head"><span class="name">${esc(call.name)}</span><span class="summary" title="${esc(sum)}">${esc(sum)}</span><span class="status run">running</span></div>` +
+    `<details><summary>arguments</summary><pre class="args">${esc(JSON.stringify(call.arguments, null, 2))}</pre></details>`;
+  turn.appendChild(c);
+  bottom();
+  return c;
+}
+
+function showToolResult(card, output, isError, imageDataUrl) {
+  const st = card.querySelector('.status');
+  st.className = 'status ' + (isError ? 'err' : 'ok');
+  st.textContent = isError ? 'error' : 'done';
+  if (imageDataUrl) {
+    const img = document.createElement('img');
+    img.className = 'shot';
+    img.src = imageDataUrl;
+    card.appendChild(img);
+  }
+  const d = document.createElement('details');
+  d.innerHTML = `<summary>result (${String(output).length} chars)</summary><pre class="out"></pre>`;
+  d.querySelector('pre').textContent = output;
+  if (String(output).length < 400 && !imageDataUrl) d.open = true;
+  card.appendChild(d);
+  bottom();
+}
+
+function generateOnce(messages, tools, onPromptInfo, onToken, opts = {}) {
+  const reqId = ++reqCounter;
+  const reasoningEffort = opts.reasoningEffort ?? effectiveReasoningEffort();
+  const maxTokens = opts.maxTokens ?? (cfg.max || EFFORT_MAX_TOKENS[reasoningEffort] || 1024);
+  const temperature = opts.temperature !== undefined ? opts.temperature : cfg.temp;
+  const topP = opts.topP !== undefined ? opts.topP : cfg.topP;
+  return new Promise((resolve, reject) => {
+    workerGenWaiter = { reqId, onPromptInfo, onToken, resolve, reject };
+    worker.postMessage({
+      type: 'generate',
+      reqId,
+      messages,
+      tools,
+      reasoningEffort,
+      thinking: reasoningEffort !== 'off',
+      maxTokens,
+      temperature,
+      topP,
+    });
+  });
+}
+
+function defaultToolSystemPrompt() {
+  const names = enabledToolNames();
+  if (!names.length) return '';
+  return [
+    'You control the user\'s explicitly allowed Chrome tab(s). Report only tool outputs; never refuse allowed tabs.',
+    'Flow: tab_list -> page_text (read) or dom_snapshot(find) ([refs]) -> page_action (auto-returns fresh [refs]) -> eval_js (JS fallback).',
+    'Never repeat a failed or no-op call twice; inspect with dom_snapshot(find) or eval_js instead.',
+  ].join('\n');
+}
+const withSystem = () => {
+  const base = cfg.sys.trim() || defaultToolSystemPrompt();
+  return buildContextMessages(base);
+};
+
+async function runCompaction(turn, { force = false } = {}) {
+  if (!loaded || abortFlag) return { compacted: false, aborted: false };
+  if (!force && (cfg.autoCompact === false || lastDisplayedCtx < cfg.compactAt)) {
+    return { compacted: false, aborted: false };
+  }
+  const splitIdx = findCompactSplit(history, compactedUpTo, { force });
+  if (splitIdx <= compactedUpTo) {
+    return { compacted: false, aborted: false };
+  }
+
+  const toCompact = history.slice(compactedUpTo, splitIdx);
+  const beforeTok = approxTok(contextSummary) + toCompact.reduce((s, m) => s + Math.ceil(msgChars(m) / 4) + 4, 0);
+  const card = document.createElement('div');
+  card.className = 'tool';
+  card.innerHTML = `<div class="head"><span class="name">compact</span><span class="summary">Summarizing ${toCompact.length} older message(s) (~${fmtTok(beforeTok)} tok)…</span><span class="status run">compacting</span></div>`;
+  turn.appendChild(card);
+  bottom();
+
+  const st = card.querySelector('.status');
+  const sumEl = card.querySelector('.summary');
+  try {
+    const sumMsgs = buildSummarizerMessages(contextSummary, toCompact);
+    let parser = new StreamParser('');
+    let out = '';
+    const stats = await generateOnce(
+      sumMsgs,
+      [],
+      (info) => { parser = new StreamParser(info.promptTail || ''); },
+      (piece) => {
+        parser.push(piece, (ev) => { if (ev.type === 'text') out += ev.text; });
+      },
+      { reasoningEffort: 'off', maxTokens: SUMMARY_MAX_OUTPUT_TOKENS, temperature: 0.2, topP: 0.9 }
+    );
+    parser.finish((ev) => { if (ev.type === 'text') out += ev.text; });
+    if (stats.aborted || abortFlag) {
+      st.className = 'status err';
+      st.textContent = 'cancelled';
+      sumEl.textContent = 'Compaction cancelled (history unchanged)';
+      return { compacted: false, aborted: true };
+    }
+    const clean = out.trim();
+    if (!clean) {
+      st.className = 'status err';
+      st.textContent = 'skipped';
+      sumEl.textContent = 'Model returned empty summary (history unchanged)';
+      return { compacted: false, aborted: false };
+    }
+    const afterTok = approxTok(clean);
+    if (!force && afterTok >= beforeTok) {
+      st.className = 'status ok';
+      st.textContent = 'skipped';
+      sumEl.textContent = `Summary not smaller (~${fmtTok(afterTok)} >= ~${fmtTok(beforeTok)} tok); kept original`;
+      return { compacted: false, aborted: false };
+    }
+
+    // Track the latest user goal from the compacted prefix so mid-turn continuation anchors it clearly.
+    for (let i = splitIdx - 1; i >= compactedUpTo; i--) {
+      if (history[i].role === 'user' && history[i].content) {
+        summaryUserGoal = clipMiddle(String(history[i].content).trim(), 600);
+        break;
+      }
+    }
+    contextSummary = clean;
+    compactedUpTo = splitIdx;
+    const saved = Math.max(0, beforeTok - afterTok);
+    summaryMeta.savedTok += saved;
+    summaryMeta.runs += 1;
+    summaryMeta.compactedMsgs += toCompact.length;
+    lastActualCtx = 0;
+    lastActualHistIdx = -1;
+    updateCtxMeter();
+
+    st.className = 'status ok';
+    st.textContent = 'done';
+    const keptTools = history.slice(splitIdx).filter(m => m.role === 'tool').length;
+    const keptLabel = keptTools ? ` · kept last ${keptTools} tool output(s)` : '';
+    sumEl.textContent = `Compacted ${toCompact.length} msg(s): ~${fmtTok(beforeTok)} → ~${fmtTok(afterTok)} tok (${saved > 0 ? 'saved ~' + fmtTok(saved) : 'net +' + fmtTok(afterTok - beforeTok)})${keptLabel}`;
+    const d = document.createElement('details');
+    d.innerHTML = `<summary>summary (${clean.length} chars)</summary><pre class="out"></pre>`;
+    d.querySelector('pre').textContent = clean;
+    card.appendChild(d);
+    bottom();
+    return { compacted: true, aborted: false };
+  } catch (err) {
+    st.className = 'status err';
+    st.textContent = 'error';
+    sumEl.textContent = `Compaction failed (${err.message}); keeping uncompacted context`;
+    return { compacted: false, aborted: false };
+  }
+}
+
+$('compactBtn').onclick = async () => {
+  if (busy || !loaded) return;
+  const turns = log.querySelectorAll('.turn');
+  const target = turns.length ? turns[turns.length - 1] : log;
+  setBusy(true); abortFlag = false;
+  try {
+    await runCompaction(target, { force: true });
+  } finally {
+    setBusy(false); q.focus(); bottom();
+  }
+};
+$('loadDefSys').onclick = () => {
+  const def = defaultToolSystemPrompt();
+  $('sys').value = def || 'You are a helpful, concise assistant.';
+  cfg.sys = $('sys').value;
+  save();
+};
+$('resetSys').onclick = () => {
+  $('sys').value = '';
+  cfg.sys = '';
+  save();
+};
+
+function askContinueSteps(turn, doneSteps) {
+  const c = document.createElement('div');
+  c.className = 'tool';
+  c.innerHTML = `<div class="head"><span class="name">step_limit</span><span class="summary">Reached ${doneSteps} steps · ctx ~${fmtTok(lastDisplayedCtx)} tok</span><span class="status run">paused</span></div>`;
+  const a = document.createElement('div');
+  a.className = 'actions';
+  a.innerHTML = `<button class="allow">Continue (+${MAX_STEPS} steps)</button><button class="plus24">+24 steps</button><button class="deny">Stop</button>`;
+  c.appendChild(a);
+  turn.appendChild(c);
+  bottom();
+  return new Promise((resolve) => {
+    const key = `steps_${Date.now()}`;
+    const finish = (extra) => {
+      approvalPending.delete(key);
+      a.remove();
+      const st = c.querySelector('.status');
+      if (extra > 0) {
+        st.className = 'status ok';
+        st.textContent = `+${extra} steps`;
+      } else {
+        st.className = 'status err';
+        st.textContent = 'stopped';
+      }
+      resolve(extra);
+    };
+    approvalPending.set(key, () => finish(0));
+    a.querySelector('.allow').onclick = () => finish(MAX_STEPS);
+    a.querySelector('.plus24').onclick = () => finish(24);
+    a.querySelector('.deny').onclick = () => finish(0);
+  });
+}
+
+async function runTurn(turn) {
+  if (!loaded) {
+    const b = addBlock(turn);
+    onText(b, '⚠️ No model is loaded yet. Pick a model in the header and click **Load**.');
+    finishBlock(b);
+    return;
+  }
+  setBusy(true); abortFlag = false;
+  const activeNames = enabledToolNames();
+  const activeTools = openaiTools(activeNames);
+  let lastBlock = null;
+  let stepLimit = MAX_STEPS;
+  try {
+    for (let step = 0; step < stepLimit; step++) {
+      if (abortFlag) break;
+      const cmp = await runCompaction(turn, { force: false });
+      if (cmp.aborted || abortFlag) break;
+      const b = addBlock(turn);
+      lastBlock = b;
+      let parser = new StreamParser('');
+      const calls = [];
+      let toolMode = 'none';
+      const stats = await generateOnce(
+        withSystem(),
+        activeTools,
+        (info) => {
+          toolMode = info.toolMode || 'none';
+          parser = new StreamParser(info.promptTail || '');
+        },
+        (piece) => {
+          parser.push(piece, (ev) => {
+            if (ev.type === 'thinking') onThink(b, ev.text);
+            else if (ev.type === 'text') onText(b, ev.text);
+            else if (ev.type === 'tool') calls.push(ev);
+          });
+          bottom();
+        }
+      );
+      parser.finish((ev) => {
+        if (ev.type === 'thinking') onThink(b, ev.text);
+        else if (ev.type === 'text') onText(b, ev.text);
+        else if (ev.type === 'tool') calls.push(ev);
+      });
+      finishBlock(b, stats, toolMode);
+
+      const assistantMsg = { role: 'assistant', content: b.answer || '' };
+      if (calls.length) {
+        assistantMsg.tool_calls = calls.map(c => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.name, arguments: JSON.stringify(c.arguments) },
+        }));
+        // Preserve reasoning_content during the active tool-call loop (matches Gemma 4's thinking_gate)
+        // so the model keeps track of visited folders / plan across steps; capped & pruned on next user turn.
+        if (b.thought && b.thought.trim()) {
+          assistantMsg.reasoning_content = b.thought.trim().slice(0, 1500);
+        }
+      }
+      history.push(assistantMsg);
+      updateCtxMeter();
+      if (!calls.length || abortFlag || stats.aborted) break;
+
+      for (const call of calls) {
+        if (abortFlag) break;
+        const allowedTool = activeNames.includes(call.name);
+        let output = '';
+        let isError = false;
+        let imageDataUrl = null;
+        if (!allowedTool) {
+          const card = addRunningCard(turn, call);
+          output = `Error: tool "${call.name}" is not enabled.`;
+          isError = true;
+          showToolResult(card, output, true);
+        } else {
+          const needs = toolNeedsApproval(call.name) && !cfg.auto.includes(call.name);
+          let card;
+          let proceed = true;
+          if (needs) {
+            const res = await askApproval(turn, call);
+            card = res.card;
+            proceed = res.allow;
+          } else {
+            card = addRunningCard(turn, call);
+          }
+          if (!proceed) {
+            output = 'Error: The user denied this tool call.';
+            isError = true;
+            card.querySelector('.status').textContent = 'denied';
+          } else {
+            try {
+              const r = await extCall(call.name, call.arguments || {});
+              if (r && r.image_data_url) {
+                imageDataUrl = r.image_data_url;
+                output = r.text || `Captured screenshot (${r.width || '?'}x${r.height || '?'})`;
+              } else if (r && typeof r.snapshot === 'string') {
+                output = r.snapshot;
+              } else {
+                output = typeof r === 'string' ? r : JSON.stringify(r, null, 2);
+              }
+              if (output.length > 12000) output = output.slice(0, 8000) + `\n... [truncated ${output.length - 12000} chars] ...\n` + output.slice(-4000);
+            } catch (err) {
+              output = `Error: ${err.message}`;
+              isError = true;
+            }
+            showToolResult(card, output, isError, imageDataUrl);
+            if (call.name === 'debugger_attach' || call.name === 'tab_new' || call.name === 'tab_close' || ((call.name === 'eval_js' || call.name === 'page_action') && output.includes('auto-attached'))) refreshTabs();
+          }
+        }
+        history.push({ role: 'tool', tool_call_id: call.id, name: call.name, content: output });
+        updateCtxMeter();
+      }
+      if (step + 1 === stepLimit && !abortFlag) {
+        const extra = await askContinueSteps(turn, stepLimit);
+        if (extra > 0 && !abortFlag) {
+          stepLimit += extra;
+        } else {
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    if (lastBlock) {
+      lastBlock.answer += `\n\n⚠️ ${err.message}`;
+      lastBlock.body.innerHTML = md(lastBlock.answer);
+      finishBlock(lastBlock);
+    }
+  } finally {
+    log.querySelectorAll('[data-act=regen]').forEach(x => x.remove());
+    const rows = turn.querySelectorAll('.row.assistant .meta');
+    const m = rows[rows.length - 1];
+    if (m) {
+      const bt = document.createElement('button'); bt.type = 'button'; bt.dataset.act = 'regen'; bt.textContent = 'Regenerate';
+      bt.onclick = () => regen(turn); m.appendChild(bt);
+      const cp = document.createElement('button'); cp.type = 'button'; cp.textContent = 'Copy';
+      cp.onclick = () => { navigator.clipboard.writeText(turn.querySelectorAll('.row.assistant .md')[rows.length - 1].innerText); cp.textContent = 'Copied'; };
+      m.appendChild(cp);
+    }
+    setBusy(false); q.focus(); bottom();
+  }
+}
+
+function regen(turn) {
+  if (busy) return;
+  let i = history.length - 1;
+  while (i >= 0 && history[i].role !== 'user') i--;
+  history.length = i + 1;
+  if (i < compactedUpTo) resetCompaction();
+  lastActualCtx = 0; lastActualHistIdx = -1;
+  updateCtxMeter();
+  turn.innerHTML = '';
+  runTurn(turn);
+}
+
+$('f').onsubmit = e => {
+  e.preventDefault();
+  if (busy) {
+    abortFlag = true;
+    worker.postMessage({ type: 'abort' });
+    for (const cancel of approvalPending.values()) cancel();
+    return;
+  }
+  const text = q.value.trim();
+  if (!text) return;
+  q.value = ''; q.style.height = 'auto';
+  if (!history.length) log.innerHTML = '';
+  const hidx = history.length;
+  // Prune reasoning_content from finished previous turns to keep browser GPU context lean.
+  for (const m of history) {
+    if (m.reasoning_content) delete m.reasoning_content;
+  }
+  history.push({ role: 'user', content: text });
+  updateCtxMeter();
+  runTurn(addUser(text, hidx));
+};
+q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy) $('f').requestSubmit(); } });
+q.addEventListener('input', () => { q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight, 200) + 'px'; });
+$('new').onclick = () => {
+  if (busy) {
+    abortFlag = true;
+    worker.postMessage({ type: 'abort' });
+    for (const cancel of approvalPending.values()) cancel();
+  }
+  history = [];
+  resetCompaction();
+  updateCtxMeter({ reset: true });
+  renderEmpty();
+  q.focus();
+};
+
+// ---------------- Bootstrap ----------------
+Promise.resolve(STANDALONE_CFG).then(j => {
+  serverCfg = j;
+  if (!cfg.model) cfg.model = j.default_model;
+  if (!cfg.dtype) cfg.dtype = j.default_dtype;
+  $('dtype').value = cfg.dtype;
+  renderModelSelect();
+  const p = findPreset(cfg.model);
+  if (p) $('modelNote').textContent = `${p.vendor} · ${p.size_hint} · ${p.note}`;
+  renderEmpty();
+  renderTools();
+  renderExtStatus();
+  showSampling();
+});
+worker.postMessage({ type: 'check_gpu' });
+
+// ---------------- Live System Telemetry (GPU / VRAM / CPU / RAM) ----------------
+const fmtGB = (b) => typeof b === 'number' && b >= 0 ? (b / (1024 ** 3)).toFixed(1) + 'G' : '–';
+const fmtMB = (b) => typeof b === 'number' && b >= 0 ? Math.round(b / 1048576) + 'M' : '–';
+let cachedStorageUsage = null;
+let lastStoragePollAt = 0;
+function renderMemStats(chromeRssBytes) {
+  const mParts = [];
+  if (performance.memory?.usedJSHeapSize) {
+    const used = performance.memory.usedJSHeapSize;
+    const limit = performance.memory.jsHeapSizeLimit;
+    mParts.push(limit ? `tab JS ${fmtMB(used)}/${fmtGB(limit)}` : `tab JS ${fmtMB(used)}`);
+  }
+  if (typeof chromeRssBytes === 'number' && chromeRssBytes > 0) {
+    mParts.push(`Chrome ${fmtGB(chromeRssBytes)}`);
+  }
+  if (typeof cachedStorageUsage === 'number') {
+    mParts.push(`cache ${fmtGB(cachedStorageUsage)}`);
+  }
+  const el = $('memStats');
+  if (el) el.textContent = mParts.join(' · ');
+}
+async function pollSysStats() {
+  if (document.visibilityState !== 'visible') return;
+  if (navigator.storage?.estimate && Date.now() - lastStoragePollAt > 10000) {
+    lastStoragePollAt = Date.now();
+    navigator.storage.estimate().then((est) => {
+      if (typeof est?.usage === 'number') cachedStorageUsage = est.usage;
+    }).catch(() => {});
+  }
+  renderMemStats(null);
+  if (!/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return;
+  try {
+    const r = await fetch('/api/webgpu/stats', { cache: 'no-store' });
+    if (!r.ok) return;
+    const s = await r.json();
+    if (!s.available) { $('sysStats').textContent = ''; return; }
+    const parts = [];
+    if (s.gpu_util_pct !== null && s.gpu_util_pct !== undefined) parts.push(`GPU ${s.gpu_util_pct}%`);
+    if (s.gpu_in_use_bytes !== null && s.gpu_alloc_bytes !== null) {
+      parts.push(`VRAM ${fmtGB(s.gpu_in_use_bytes)}/${fmtGB(s.gpu_alloc_bytes)}`);
+    } else if (s.gpu_in_use_bytes !== null) {
+      parts.push(`VRAM ${fmtGB(s.gpu_in_use_bytes)}`);
+    }
+    if (typeof s.cpu_pct === 'number') parts.push(`CPU ${s.cpu_pct.toFixed(0)}%`);
+    if (s.ram_used_bytes !== null && s.ram_total_bytes !== null) {
+      parts.push(`RAM ${fmtGB(s.ram_used_bytes)}/${fmtGB(s.ram_total_bytes)}`);
+    }
+    const el = $('sysStats');
+    el.textContent = parts.join(' · ');
+    const gname = s.gpu_model ? `${s.gpu_model} · ` : '';
+    el.title = `${gname}System-wide stats (browsers hide per-tab WebGPU VRAM) · Chrome CPU ${s.chrome_cpu_pct ?? '–'}%`;
+    renderMemStats(s.chrome_rss_bytes);
+  } catch {}
+}
+pollSysStats();
+setInterval(pollSysStats, 2000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollSysStats(); });
+</script>
+</body>
+</html>

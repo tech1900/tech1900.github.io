@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Local LLM Bridge</title>
+<style>
+  body { margin: 0; padding: 12px; width: 320px; font: 13px/1.45 system-ui, -apple-system, sans-serif; color: #1a1d21; background: #fff; }
+  h1 { font-size: 14px; margin: 0 0 6px; }
+  .sub { font-size: 12px; color: #6b7280; margin-bottom: 10px; }
+  .list { max-height: 280px; overflow-y: auto; border: 1px solid #e3e5e9; border-radius: 8px; padding: 4px 8px; }
+  .row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid #f0f1f4; }
+  .row:last-child { border-bottom: 0; }
+  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; border: 1px solid #d1d5db; color: #6b7280; }
+  .tag.cdp { color: #4f46e5; border-color: #4f46e5; }
+  .actions { display: flex; gap: 6px; margin-top: 10px; }
+  button { flex: 1; padding: 6px 8px; border: 1px solid #d1d5db; background: #f6f7f9; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; }
+  button:hover { border-color: #4f46e5; }
+  button.danger { color: #dc2626; }
+  .msg { font-size: 11.5px; color: #6b7280; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>Local LLM Browser Bridge</h1>
+  <div class="sub">Check which tabs your local WebGPU page may inspect or control.</div>
+  <div class="list" id="list">Loading…</div>
+  <div class="actions">
+    <button id="allowActive">Allow active</button>
+    <button id="clearAll">Clear all</button>
+    <button id="reloadExt">↻ Reload</button>
+    <button id="detach" class="danger">Detach CDP</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
