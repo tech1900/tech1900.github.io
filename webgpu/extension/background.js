@@ -572,7 +572,58 @@ async function runAction(action, args = {}) {
             walk(root);
             return cleanText(chunks.join("\n"));
           };
-          const readNode = (node) => cleanText(node?.innerText || node?.textContent || "");
+          const BLOCK_TAGS = new Set(["P", "DIV", "SECTION", "ARTICLE", "MAIN", "HEADER", "FOOTER", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "PRE", "BLOCKQUOTE", "TR", "BR", "HR"]);
+          const readWithoutMathDupes = (root) => {
+            const parts = [];
+            const walk = (node) => {
+              if (!node) return;
+              if (node.nodeType === 3) {
+                const v = node.nodeValue;
+                if (v && v.trim()) parts.push(v);
+                return;
+              }
+              if (node.nodeType !== 1 && node.nodeType !== 11) return;
+              if (node.nodeType === 1) {
+                const tag = node.tagName;
+                if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "SVG") return;
+                const cls = typeof node.className === "string" ? node.className : "";
+                if (cls.includes("katex-html") || cls.includes("MathJax_Preview")) return;
+                if (node.matches?.(".katex")) {
+                  const ann = node.querySelector('annotation[encoding="application/x-tex"], annotation');
+                  const tex = ann?.textContent?.trim();
+                  if (tex) {
+                    const disp = node.classList?.contains("katex-display") || node.closest?.(".katex-display");
+                    parts.push(disp ? `\n$$${tex}$$\n` : ` $${tex}$ `);
+                    return;
+                  }
+                }
+                if (tag === "MJX-CONTAINER") {
+                  const label = node.getAttribute?.("aria-label") || node.querySelector?.("mjx-assistive-mml")?.textContent || "";
+                  if (label.trim()) {
+                    parts.push(` ${label.trim()} `);
+                    return;
+                  }
+                }
+                const st = getComputedStyle(node);
+                if (st.display === "none" || st.visibility === "hidden") return;
+                if (BLOCK_TAGS.has(tag)) parts.push("\n");
+                if (node.shadowRoot) walk(node.shadowRoot);
+              }
+              const kids = node.childNodes || [];
+              for (let i = 0; i < kids.length; i++) walk(kids[i]);
+              if (node.nodeType === 1 && BLOCK_TAGS.has(node.tagName)) parts.push("\n");
+            };
+            walk(root);
+            return cleanText(parts.join(""));
+          };
+          const readNode = (node) => {
+            if (!node) return "";
+            if (node.querySelector?.(".katex, mjx-container, .MathJax")) {
+              const deduped = readWithoutMathDupes(node);
+              if (deduped.length >= 20) return deduped;
+            }
+            return cleanText(node.innerText || node.textContent || "");
+          };
 
           let root = null;
           let source = "";
@@ -606,6 +657,8 @@ async function runAction(action, args = {}) {
           }
 
           const slice = raw.slice(off, off + max);
+          const truncated = off + slice.length < raw.length;
+          const nextOffset = truncated ? off + slice.length : null;
           return {
             title: document.title || "",
             url: location.href || "",
@@ -613,8 +666,11 @@ async function runAction(action, args = {}) {
             source,
             total_chars: raw.length,
             offset: off,
-            truncated: off + max < raw.length,
+            max_chars: max,
+            truncated,
+            next_offset: nextOffset,
             text: slice,
+            ...(truncated ? { hint: `More text remains (${raw.length - nextOffset} chars left). Call page_text again with offset=${nextOffset}, max_chars=${max}${sel ? `, selector=${JSON.stringify(sel)}` : ""} before giving the final summary.` } : {}),
           };
         } catch (err) {
           return { error: `${err?.name || "Error"}: ${err?.message || err}` };
@@ -640,7 +696,10 @@ async function runAction(action, args = {}) {
           const ev = await evalViaDebugger(tab.id, `(() => {
             const m = ${selector ? `document.querySelector(${JSON.stringify(selector)})` : `(document.querySelector('[role="main"]') || document.querySelector('main') || document.body)`};
             const text = String((m && (m.innerText || m.textContent)) || '').trim();
-            return { title: document.title || '', url: location.href || '', source: 'cdp_fallback', total_chars: text.length, offset: ${offset}, truncated: ${offset + maxChars} < text.length, text: text.slice(${offset}, ${offset + maxChars}) };
+            const slice = text.slice(${offset}, ${offset + maxChars});
+            const truncated = ${offset} + slice.length < text.length;
+            const nextOffset = truncated ? ${offset} + slice.length : null;
+            return { title: document.title || '', url: location.href || '', source: 'cdp_fallback', total_chars: text.length, offset: ${offset}, max_chars: ${maxChars}, truncated, next_offset: nextOffset, text: slice, ...(truncated ? { hint: 'More text remains (' + (text.length - nextOffset) + ' chars left). Call page_text again with offset=' + nextOffset + ', max_chars=${maxChars} before giving the final summary.' } : {}) };
           })()`, "debugger");
           if (ev?.result && typeof ev.result === "object") return { tab_id: tab.id, ...ev.result };
         }
@@ -658,12 +717,19 @@ async function runAction(action, args = {}) {
         }
         if (subChunks.length) {
           const combined = subChunks.join("\n\n");
+          const slice = combined.slice(offset, offset + maxChars);
+          const truncated = offset + slice.length < combined.length;
+          const nextOffset = truncated ? offset + slice.length : null;
           top = {
             ...top,
             source: "subframes",
             total_chars: combined.length,
-            truncated: offset + maxChars < combined.length,
-            text: combined.slice(offset, offset + maxChars),
+            offset,
+            max_chars: maxChars,
+            truncated,
+            next_offset: nextOffset,
+            text: slice,
+            ...(truncated ? { hint: `More text remains (${combined.length - nextOffset} chars left). Call page_text again with offset=${nextOffset}, max_chars=${maxChars} before giving the final summary.` } : {}),
           };
         } else if (top.total_chars === 0) {
           top.note = `Page returned 0 chars of visible text (readyState=${top.ready_state || "?"}). It may still be loading, canvas/PDF-rendered, or inside a cross-origin frame; try dom_snapshot or eval_js.`;
@@ -752,7 +818,7 @@ async function runAction(action, args = {}) {
         // tag it with a temporary attribute so MAIN-world script & CDP can locate the exact node (even in Shadow DOM).
         const [prepRes] = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          args: [args.ref, args.selector || "", token],
+          args: [Number.isFinite(args.ref) ? args.ref : null, args.selector ? String(args.selector) : "", token],
           func: (refArg, selArg, fillToken) => {
             let el = null;
             if (typeof refArg === "number") {
