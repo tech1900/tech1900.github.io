@@ -2667,12 +2667,19 @@ function spawnWorker() {
       $('modelNote').textContent = 'Model unloaded. Cached weights remain on disk for fast reload.';
     };
     $('clearCacheBtn').onclick = async () => {
+      const beforeEst = navigator.storage?.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+      const beforeBytes = typeof beforeEst?.usage === 'number' ? beforeEst.usage : null;
       let removed = 0;
+      const errs = [];
       if ('caches' in window) {
-        const keys = await caches.keys();
-        for (const k of keys) {
-          if (/transformers|onnx|webllm|litert/i.test(k)) { await caches.delete(k); removed++; }
-        }
+        try {
+          const keys = await caches.keys();
+          for (const k of keys) {
+            if (/transformers|onnx|webllm|litert/i.test(k)) {
+              if (await caches.delete(k)) removed++;
+            }
+          }
+        } catch (e) { errs.push(`caches: ${e?.message || e}`); }
       }
       let clearedLitert = false;
       try {
@@ -2682,11 +2689,56 @@ function spawnWorker() {
           await defCache.clear();
           clearedLitert = true;
         }
-      } catch {}
+      } catch (e) { errs.push(`litert clear: ${e?.message || e}`); }
+      let removedBuckets = 0;
+      if (navigator.storageBuckets?.keys && navigator.storageBuckets?.delete) {
+        try {
+          const bkeys = await navigator.storageBuckets.keys();
+          for (const bk of bkeys) {
+            if (/litert|transformers|onnx|webllm|model|llm/i.test(bk)) {
+              await navigator.storageBuckets.delete(bk);
+              removedBuckets++;
+            }
+          }
+        } catch (e) { errs.push(`buckets: ${e?.message || e}`); }
+      }
+      let removedIdb = 0;
+      if (indexedDB?.databases) {
+        try {
+          const dbs = await indexedDB.databases();
+          for (const db of dbs) {
+            if (db?.name && /transformers|onnx|webllm|litert/i.test(db.name)) {
+              await new Promise((res) => {
+                const req = indexedDB.deleteDatabase(db.name);
+                req.onsuccess = req.onerror = req.onblocked = () => res();
+              });
+              removedIdb++;
+            }
+          }
+        } catch (e) { errs.push(`idb: ${e?.message || e}`); }
+      }
       cachedModels = new Map();
+      lastStoragePollAt = 0;
+      const afterEst = navigator.storage?.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+      if (typeof afterEst?.usage === 'number') {
+        cachedStorageUsage = afterEst.usage;
+        cachedStorageDetails = afterEst.usageDetails || null;
+      }
+      renderMemStats(null);
       renderModelSelect();
       renderModelNote(findPreset($('modelSelect').value));
-      $('modelNote').textContent = `Cleared ${removed} Cache API store(s)${clearedLitert ? ' + LiteRT-LM model cache' : ''}. Reload a model to re-download cleanly.`;
+      const parts = [`${removed} Cache API`];
+      if (clearedLitert) parts.push('LiteRT-LM cache');
+      if (removedBuckets) parts.push(`${removedBuckets} bucket(s)`);
+      if (removedIdb) parts.push(`${removedIdb} IndexedDB`);
+      const deltaTxt = (beforeBytes !== null && typeof afterEst?.usage === 'number')
+        ? ` (${fmtGB(beforeBytes)} → ${fmtGB(afterEst.usage)})`
+        : '';
+      const remainTxt = (afterEst?.usageDetails && typeof afterEst?.usage === 'number' && afterEst.usage > 100 * 1048576)
+        ? ` Remaining: ${Object.entries(afterEst.usageDetails).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${fmtGB(v)}`).join(', ')}.`
+        : '';
+      const errTxt = errs.length ? ` Errors: ${errs.join('; ')}.` : '';
+      $('modelNote').textContent = `Cleared ${parts.join(' + ')}${deltaTxt}.${remainTxt}${errTxt}`;
     };
 
     // ---------------- Settings / Tool UI ----------------
@@ -4188,6 +4240,7 @@ function spawnWorker() {
     const fmtGB = (b) => typeof b === 'number' && b >= 0 ? (b / (1024 ** 3)).toFixed(1) + 'G' : '–';
     const fmtMB = (b) => typeof b === 'number' && b >= 0 ? Math.round(b / 1048576) + 'M' : '–';
     let cachedStorageUsage = null;
+    let cachedStorageDetails = null;
     let lastStoragePollAt = 0;
     function renderMemStats(chromeRssBytes) {
       const mParts = [];
@@ -4203,7 +4256,13 @@ function spawnWorker() {
         mParts.push(`cache ${fmtGB(cachedStorageUsage)}`);
       }
       const el = $('memStats');
-      if (el) el.textContent = mParts.join(' · ');
+      if (el) {
+        el.textContent = mParts.join(' · ');
+        if (cachedStorageDetails) {
+          const det = Object.entries(cachedStorageDetails).filter(([, v]) => v > 0).map(([k, v]) => `${k}: ${fmtGB(v)}`).join(' · ');
+          if (det) el.title = `Storage breakdown: ${det} · Tab JS heap (Chromium performance.memory), all Chrome processes RSS (macOS ps)`;
+        }
+      }
     }
     async function pollSysStats() {
       if (document.visibilityState !== 'visible') return;
@@ -4211,6 +4270,7 @@ function spawnWorker() {
         lastStoragePollAt = Date.now();
         navigator.storage.estimate().then((est) => {
           if (typeof est?.usage === 'number') cachedStorageUsage = est.usage;
+          cachedStorageDetails = est?.usageDetails || null;
         }).catch(() => { });
       }
       renderMemStats(null);
